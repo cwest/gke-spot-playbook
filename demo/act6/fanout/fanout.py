@@ -20,7 +20,7 @@ Subcommands (run in order; see demo/act6/runbook.md, Beat 6):
   snapshot   cold-start one Pod, snapshot it before any traffic, scale to 0
   run        scale 0->N and measure every clone (E1/E2 fresh nodes, E3 --warm)
   reclaim    two replicas up, preempt one node, time the replacement (E4)
-  report     rebuild summary.csv, collisions.csv and cost.csv from pods.csv
+  report     rebuild summary.csv and collisions.csv from pods.csv; node_cost.csv too with --node-hourly
 
 Writes raw evidence (Pod/node JSON, events, logs, prober output) under
 --raw-dir, and the sanitized CSVs under --out-dir. Sanitizing replaces the
@@ -340,8 +340,7 @@ def cmd_snapshot(ctx):
     ctx.save_raw(run_id, "podsnapshot.json", snapobj)
     log(f"snapshot {snap} available after {round(tdone - ts, 1)} s; scaling to 0")
     kubectl("-n", NS, "scale", "deployment/vllm", "--replicas=0")
-    du = sh(["gcloud", "storage", "du", "-s", f"gs://{ctx.a.bucket}"], check=False).split()
-    size = int(du[0]) if du and du[0].isdigit() else None
+    size = fl.du_bytes(sh(["gcloud", "storage", "du", "-s", fl.snapshot_uri(ctx.a.bucket, snap)], check=False))
     pool_to_zero(ctx, run_id, seen)
     row = dict(snapshot=snap, cold_pod=name, zone=cold["zone"], cpu_platform=cold["cpu_platform"],
                cold_pull_s=cold["pull_s"], cold_ready_s=cold["ready_s"], cold_container_started_s=cold["container_started_s"],
@@ -376,7 +375,7 @@ def cmd_record_snapshot(ctx):
     pev = [e for e in events if e["involvedObject"].get("name") == name]
     node = {"metadata": {"labels": {"topology.kubernetes.io/zone": None}}}
     cold = fl.pod_row(meta, pod, pev, node, None, {}, [], logs)
-    du = sh(["gcloud", "storage", "du", "-s", f"gs://{ctx.a.bucket}"], check=False).split()
+    size = fl.du_bytes(sh(["gcloud", "storage", "du", "-s", fl.snapshot_uri(ctx.a.bucket, snap)], check=False))
     row = dict(snapshot=snap, cold_pod=name, node_cpu_features_label=labels.get("podsnapshot.gke.io/node-cpu-features"),
                node_version=labels.get("podsnapshot.gke.io/node-version"),
                gpu_driver=labels.get("podsnapshot.gke.io/node-driver-version"),
@@ -384,7 +383,7 @@ def cmd_record_snapshot(ctx):
                cold_ready_s=cold["ready_s"],
                trigger_to_checkpoint_s=round(checkpointed - ts, 1) if checkpointed else None,
                trigger_to_available_s=round(tdone - ts, 1),
-               snapshot_bytes=int(du[0]) if du and du[0].isdigit() else None, image=ctx.a.image)
+               snapshot_bytes=size, image=ctx.a.image)
     ctx.append_csv("snapshot.csv", list(row), [row])
     log(json.dumps(row))
     pool_to_zero(ctx, run_id, {})
@@ -557,10 +556,15 @@ def cmd_report(a):
     pods = read_csv(os.path.join(a.out_dir, "pods.csv"))
     write_csv(os.path.join(a.out_dir, "summary.csv"), fl.summarize(pods))
     write_csv(os.path.join(a.out_dir, "collisions.csv"), fl.collisions(pods))
-    nodes = read_csv(os.path.join(a.out_dir, "nodes.csv"))
-    write_csv(os.path.join(a.out_dir, "node_cost.csv"), fl.node_cost(nodes, a.node_hourly))
-    total = sum(float(r["usd"]) for r in fl.node_cost(nodes, a.node_hourly))
-    hours = sum(float(r["seconds"]) for r in fl.node_cost(nodes, a.node_hourly)) / 3600
+    cost_path = os.path.join(a.out_dir, "node_cost.csv")
+    if a.node_hourly > 0:
+        cost = fl.node_cost(read_csv(os.path.join(a.out_dir, "nodes.csv")), a.node_hourly)
+        write_csv(cost_path, cost)
+    else:
+        # No rate given: keep the priced node_cost.csv rather than rewrite it at $0.
+        cost = read_csv(cost_path)
+    total = sum(float(r["usd"]) for r in cost)
+    hours = sum(float(r["seconds"]) for r in cost) / 3600
     print(json.dumps({"gpu_node_hours": round(hours, 3), "gpu_node_usd": round(total, 2)}))
 
 
@@ -573,7 +577,8 @@ def main(argv=None):
     p.add_argument("--image", default=os.environ.get("VLLM_IMAGE"))
     p.add_argument("--raw-dir", default=os.environ.get("FANOUT_RAW", os.path.join(HERE, "raw")))
     p.add_argument("--out-dir", default=os.path.join(HERE, "data"))
-    p.add_argument("--node-hourly", type=float, default=0.0, help="spot g2-standard-8 USD/h for report")
+    p.add_argument("--node-hourly", type=float, default=0.0,
+                   help="spot g2-standard-8 USD/h; report reprices node_cost.csv only when > 0")
     p.add_argument("--capacity-timeout", type=int, default=600,
                    help="seconds to wait for Spot capacity before logging a stockout and aborting the run")
     sub = p.add_subparsers(dest="cmd", required=True)

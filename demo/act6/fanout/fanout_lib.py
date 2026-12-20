@@ -225,6 +225,7 @@ def summarize(rows):
     for (exp, n), rs in sorted(groups.items()):
         out.append(dict(
             experiment=exp, n=n, runs=len({r["run_id"] for r in rs}), pods=len(rs),
+            placed_pods=sum(1 for r in rs if r.get("node")),
             restored_pods=sum(1 for r in rs if r.get("restored") in (True, "True")),
             ready_p50_s=_p50(_num(r.get("ready_s")) for r in rs),
             ready_max_s=_max(_num(r.get("ready_s")) for r in rs),
@@ -280,6 +281,17 @@ def collisions(rows):
                             collided=len(starts) > 1 and spread <= 10,
                             values=f"origin spread {float(spread):.1f} s"))
     return out
+
+
+def snapshot_uri(bucket, snapshot):
+    """GCS prefix holding one PodSnapshot's data; the bucket holds every snapshot taken."""
+    return f"gs://{bucket}/{snapshot}"
+
+
+def du_bytes(output):
+    """Byte count from `gcloud storage du -s` output, else None."""
+    parts = (output or "").split()
+    return int(parts[0]) if parts and parts[0].isdigit() else None
 
 
 def snapshot_ready_at(snapshot):

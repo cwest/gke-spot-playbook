@@ -332,6 +332,7 @@ python3 demo/act6/fanout/fanout.py setup      # namespace, collector, prober, CR
 python3 demo/act6/fanout/fanout.py snapshot
 python3 demo/act6/fanout/fanout.py run --experiment E2 --n 4 --rep 1
 python3 demo/act6/fanout/fanout.py report && python3 demo/act6/fanout/queries.py
+# --node-hourly <USD/h> before `report` reprices node_cost.csv; without it the priced file is kept
 ```
 
 ### Pull time on a fresh Spot node, Image streaming on
@@ -349,7 +350,7 @@ Every pull after that took under 5 s.
 
 Seconds after the `0 → N` scale command:
 
-| N | runs | Pods | node Ready p50 | Pod Ready p50 | Pod Ready max | first 200 p50 | first 200 max |
+| N | runs | Pods placed | node Ready p50 | Pod Ready p50 | Pod Ready max | first 200 p50 | first 200 max |
 |---|---|---|---|---|---|---|---|
 | 1 | 2 | 2 | 256.9 | 315.9 | 485.5 | 331.1 | 499.5 |
 | 2 | 3 | 6 | 100.8 | 158.3 | 183.4 | 171.0 | 196.6 |
@@ -381,7 +382,7 @@ restore failed, CPUID or otherwise**.
 
 | State | Collided across clones? |
 |---|---|
-| Hostname, Pod IP | No, all 15 distinct in 6 runs |
+| Hostname, Pod IP | No: distinct within every run (15 clones, 6 runs). Pod IPs repeat *across* runs (4 unique) because each fresh node gets a recycled Pod CIDR |
 | vLLM request ID (`cmpl-…`, minted from `os.urandom`) | No, all distinct |
 | **OpenTelemetry trace ID** | **Yes, in all 6 runs.** The 17 restored clones drew from one shared sequence: 3 distinct IDs (`7d3536f0…`, `10b2310f…`, `a094be15…`) across 34 requests. 15 clones gave `7d3536f0…` for their first request; in one N=4 run, two clones began one step later in the same sequence |
 | Process start time | Yes, by design: every clone is the same process |

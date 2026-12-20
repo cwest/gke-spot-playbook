@@ -25,6 +25,8 @@ import os
 import statistics
 import sys
 
+import fanout_lib as fl
+
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 PART8_RECLAIM_S = 408.5  # Act 6 Beat 4, cross-zone reclaim -> first 200, Image streaming off
 
@@ -67,6 +69,11 @@ def fanout_rows():
     return [r for r in rows("pods.csv") if r["experiment"] in ("E1", "E2", "E3")]
 
 
+def placed(rs):
+    """Pods that got a node. A Pod left Pending by a stockout has no node and no measurements."""
+    return [r for r in rs if r.get("node")]
+
+
 def q_ready():
     """Ready and first-200 time after the scale command, per experiment and N."""
     groups = {}
@@ -74,13 +81,13 @@ def q_ready():
         groups.setdefault((r["experiment"], int(r["n"])), []).append(r)
     body = []
     for (exp, n), rs in sorted(groups.items()):
-        body.append([exp, n, len({r["run_id"] for r in rs}), len(rs),
+        body.append([exp, n, len({r["run_id"] for r in rs}), len(placed(rs)),
                      p50(num(r["node_ready_s"]) for r in rs), p50(num(r["pull_s"]) for r in rs),
                      p50(num(r["restored_s"]) for r in rs),
                      p50(num(r["ready_s"]) for r in rs), mx(num(r["ready_s"]) for r in rs),
                      p50(num(r["first_200_s"]) for r in rs), mx(num(r["first_200_s"]) for r in rs)])
     print("## Ready and first 200 per N (seconds after the 0->N scale command)\n")
-    table(["exp", "N", "runs", "pods", "node Ready p50", "pull p50", "sandbox restored p50",
+    table(["exp", "N", "runs", "pods placed", "node Ready p50", "pull p50", "sandbox restored p50",
            "Pod Ready p50", "Pod Ready max", "first 200 p50", "first 200 max"], body)
 
     # Restore phase alone: sandbox restored -> first 200, independent of node bring-up.
@@ -96,17 +103,17 @@ def q_ready():
 def q_proofs():
     """Part 8's three restore proofs plus the gVisor restore signal, per run."""
     body = []
-    for r in fanout_rows() + [r for r in rows("pods.csv") if r["experiment"] == "E4"]:
+    for r in placed(fanout_rows() + [r for r in rows("pods.csv") if r["experiment"] == "E4"]):
         body.append([r["run_id"], r["pod"], r["zone"], r["cpu_platform"], r["restore_event"], r["cold_markers"],
                      f'{r["etime_s"]} > {r["container_age_s"]}', r["gvisor_checkpoint"], r["restored"],
                      r["restore_failure"] or ""])
     print("## Restore proofs per Pod\n")
     table(["run", "pod", "zone", "CPU platform", "GKE restore event", "cold-start log lines",
            "pid-1 uptime > container age (s)", "/proc/gvisor/checkpoint", "restored", "restore failure"], body)
-    allr = fanout_rows()
-    print(f"Fan-out Pods restored: {sum(truthy(r['restored']) for r in allr)}/{len(allr)}; "
+    allr = placed(fanout_rows())
+    print(f"Fan-out Pods restored: {sum(truthy(r['restored']) for r in allr)}/{len(allr)} placed; "
           f"restore failures: {sum(1 for r in allr if r['restore_failure'])}; "
-          f"CPU platforms seen: {sorted({r['cpu_platform'] for r in allr})}\n")
+          f"CPU platforms seen: {sorted({r['cpu_platform'] for r in allr if r['cpu_platform']})}\n")
 
 
 def q_reclaim():
@@ -124,18 +131,53 @@ def q_reclaim():
               f"({round(100 * (1 - med / PART8_RECLAIM_S))}% less at p50).\n")
 
 
-def q_collisions():
-    """Per state class: how many runs had two or more clones carrying the same value."""
-    cs = [c for c in rows("collisions.csv") if int(c["n"]) >= 2]
+ORIGIN_TOLERANCE_S = 10  # same as fanout_lib.collisions: origins this close are one process
+
+
+def origin_starts(pods):
+    """Absolute start time of each Pod's pid-1 process: t0 + container start + container age - pid-1 uptime."""
+    out = []
+    for r in pods:
+        if all(r.get(k) not in (None, "") for k in ("t0", "container_started_s", "container_age_s", "etime_s")):
+            out.append(fl.parse_ts(r["t0"]) + num(r["container_started_s"]) + num(r["container_age_s"])
+                       - num(r["etime_s"]))
+    return out
+
+
+def clusters(values, tol):
+    """Number of groups when sorted values more than tol apart start a new group."""
+    vals = sorted(values)
+    return sum(1 for i, v in enumerate(vals) if i == 0 or v - vals[i - 1] > tol)
+
+
+def collision_summary(cs, pods):
+    """Per state class over runs with N >= 2: runs, runs with a collision, values seen, unique values across runs.
+
+    Unique values are counted over the union of every run's values, so a value shared by clones in different
+    runs counts once. Process start time has no literal value per Pod; it is the number of distinct origin
+    processes across all runs, from the same arithmetic fanout_lib.collisions uses within a run.
+    """
+    cs = [c for c in cs if int(c["n"]) >= 2]
     classes = {}
     for c in cs:
         classes.setdefault(c["state_class"], []).append(c)
     body = []
     for cls, items in sorted(classes.items()):
+        if cls == "process_start_time":
+            runs = {c["run_id"] for c in items}
+            unique = clusters(origin_starts([p for p in pods if p["run_id"] in runs]), ORIGIN_TOLERANCE_S)
+        else:
+            unique = len({v for c in items for v in c["values"].split(";") if v})
         body.append([cls, len(items), sum(truthy(c["collided"]) for c in items),
-                     sum(int(c["total"]) for c in items), sum(int(c["distinct"]) for c in items)])
+                     sum(int(c["total"]) for c in items), unique])
+    return body
+
+
+def q_collisions():
+    """Per state class: how many runs had two or more clones carrying the same value."""
+    body = collision_summary(rows("collisions.csv"), placed(rows("pods.csv")))
     print("## Collisions across clones, per state class (runs with N >= 2)\n")
-    table(["state class", "runs", "runs with a collision", "values seen", "distinct values"], body)
+    table(["state class", "runs", "runs with a collision", "values seen", "unique values across all runs"], body)
     allp = [r for r in rows("pods.csv") if r["trace1_id"]]
     print(f"Distinct first-request trace IDs across all {len(allp)} restored Pods in all runs: "
           f"{len({r['trace1_id'] for r in allp})}; second-request: {len({r['trace2_id'] for r in allp})}\n")
