@@ -1,0 +1,42 @@
+# Pod snapshot storage, policy and manual trigger for the Act 6 fan-out beat.
+#
+# Same CRDs as workloads/06-serve/manifests/podsnapshot.yaml, scoped to the
+# act6-fanout namespace and the app=vllm-fanout selector. The trigger is
+# applied once, against the single warm Pod, after warmup and before any
+# traffic, so the snapshot carries no prompt in its prefix cache.
+# SNAP_BUCKET_PLACEHOLDER and TARGET_POD_PLACEHOLDER are substituted by
+# fanout.py.
+---
+apiVersion: podsnapshot.gke.io/v1
+kind: PodSnapshotStorageConfig
+metadata:
+  name: vllm-fanout-storage
+  namespace: act6-fanout
+spec:
+  snapshotStorageConfig:
+    gcs:
+      bucket: SNAP_BUCKET_PLACEHOLDER
+      tokenSource: federatedP4SA
+---
+apiVersion: podsnapshot.gke.io/v1
+kind: PodSnapshotPolicy
+metadata:
+  name: vllm-fanout-policy
+  namespace: act6-fanout
+spec:
+  storageConfigName: vllm-fanout-storage
+  snapshotScope: whole-pod
+  selector:
+    matchLabels:
+      app: vllm-fanout
+  triggerConfig:
+    type: manual
+    postCheckpoint: stop
+---
+apiVersion: podsnapshot.gke.io/v1
+kind: PodSnapshotManualTrigger
+metadata:
+  name: vllm-fanout-trigger
+  namespace: act6-fanout
+spec:
+  targetPod: TARGET_POD_PLACEHOLDER

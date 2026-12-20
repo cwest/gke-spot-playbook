@@ -1,0 +1,51 @@
+# Namespace, ServiceAccounts and RBAC for the Act 6 fan-out beat.
+#
+# vllm-fanout: the serving Pods. No GCP credentials needed at runtime (the
+#   model comes from the Hugging Face Hub; snapshot GCS access goes through the
+#   gkenode service agent, see infra/09-serving-iam.sh).
+# prober: the in-cluster first-200 prober. It lists Pods in this namespace to
+#   find each new clone's IP, and nothing else.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: act6-fanout
+  labels:
+    team: spot-demo
+    act: serve
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vllm-fanout
+  namespace: act6-fanout
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prober
+  namespace: act6-fanout
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-reader
+  namespace: act6-fanout
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prober-pod-reader
+  namespace: act6-fanout
+subjects:
+- kind: ServiceAccount
+  name: prober
+  namespace: act6-fanout
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pod-reader

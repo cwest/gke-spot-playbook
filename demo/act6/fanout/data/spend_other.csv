@@ -1,0 +1,11 @@
+item,quantity,unit,usd_per_unit,usd
+"GKE cluster management fee, act6-fanout us-central1 (03:23:41Z to 15:01:54Z)",11.637,h,0.1,1.16
+"default-pool e2-standard-4 on-demand node, us-central1 (same window)",11.637,h,0.134023,1.56
+"Cloud Build E2_HIGHCPU_8 image flatten, us-central1 (03:32:52Z to 04:12:12Z)",39.3,build-min,0.016,0.63
+"GKE cluster management fee, act6-fanout europe-west1 (14:24:46Z to 16:03:20Z)",1.643,h,0.1,0.16
+"default-pool e2-standard-4 on-demand node, europe-west1 (same window)",1.643,h,0.147431,0.24
+Cloud Build E2_HIGHCPU_8 crane copy to europe-west1 (4 min 36 s),4.6,build-min,0.016,0.07
+"Inter-region transfer, 9.01 GB image us-central1 -> europe-west1 (estimate)",9.01,GB,0.05,0.45
+GCS snapshot storage (us-central1 32.5 GB x 11.6 h; europe-west1 16.3 GB x 1.3 h),0.545,GB-month,0.02,0.01
+Artifact Registry flattened image (9.0 GB x 11.4 h us-central1 + 1.6 h europe-west1),0.16,GB-month,0.1,0.02
+"Boot disks, pd-balanced 100 GB (GPU nodes 7.681 h + default nodes 13.3 h; estimate)",2.871,GB-month,0.1,0.29

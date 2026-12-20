@@ -1,0 +1,2 @@
+snapshot,cold_pod,node_cpu_features_label,node_version,gpu_driver,cold_pull_s,cold_container_started_s,cold_ready_s,trigger_to_checkpoint_s,trigger_to_available_s,snapshot_bytes,image
+eccbe8a0-b330-4613-b9bb-a03c702c5a9c,vllm-84c6dcdd65-4mssp,EMLlPGMUahjEG7P0S0qEphaCGYa31ln5zqAIoVylVAf,v1.37.3-gke.1094000,580.173.02,235.104,395.0,527.0,1.0,51.0,16282092636,us-central1-docker.pkg.dev/example-sandbox/vllm-fanout/vllm-openai@sha256:ce5d8c41c039b0cf830f77f6880cff633d95244cecfa6c2739f6ac9e639979bc

@@ -299,6 +299,193 @@ pull, which pre-pulling / a `DaemonSet` image warmer would remove.
 
 ---
 
+## Beat 6 — fan-out: one snapshot, N replicas, from zero (LIVE)
+
+Beats 2 and 4 restore **one** replica at a time. GKE documents the same
+snapshot restoring into every new replica of an identical Pod spec. This beat
+measures that on Spot L4s: scale `0 → N` from fresh nodes, time every clone,
+check each one is a real restore, and record what the clones share.
+
+Run on **2026-12-20** in `example-sandbox`, on a dedicated cluster
+`act6-fanout` (GKE `1.37.3-gke.1094000`, GPU driver `580.173.02`), first in
+`us-central1` and then in `europe-west1` (see *Region change* below). The
+harness, manifests and queries are in [`fanout/`](fanout/); every number
+below comes from `fanout/data/*.csv` through `python3 fanout/queries.py`.
+Runs in `europe-west1` carry the `-euw1` suffix in their run IDs.
+
+### Setup changes from Beats 1–5
+
+- **Image streaming** is on for the cluster (`--enable-image-streaming`) and
+  the pool. `infra/09-serving-nodepool.sh` now sets it, checks Spot L4 quota,
+  raises `--max-nodes` to 5, and places the pool in every zone of `REGION`
+  that offers L4s (override with `NODE_LOCATIONS`).
+- **The image has to be flattened before streaming will serve it.** Docker
+  Hub's `vllm/vllm-openai:v0.27.1` amd64 manifest repeats a layer
+  (`sha256:a803e8b0…`), and v0.28.0 and v0.29.0 do the same. GKE downloads
+  images with duplicate layers in full, without streaming. `crane flatten`
+  into an Artifact Registry repo in the cluster's region gives one 9.01 GB
+  layer, and the Deployment pins that by digest (`sha256:ce5d8c41…`, the same
+  digest in both regions).
+- The snapshot is taken **after warmup and before any traffic** (no prompt in
+  the prefix cache): 16.2 GB, available 59.8 s after the manual trigger in
+  `us-central1`; 16.3 GB, 62.4 s in `europe-west1`.
+- vLLM runs with `--otlp-traces-endpoint` pointed at an in-namespace
+  OpenTelemetry Collector, so every clone's trace IDs are visible.
+
+```bash
+python3 demo/act6/fanout/fanout.py setup      # namespace, collector, prober, CRDs
+python3 demo/act6/fanout/fanout.py snapshot
+python3 demo/act6/fanout/fanout.py run --experiment E2 --n 4 --rep 1
+python3 demo/act6/fanout/fanout.py run --experiment E3 --n 4 --rep 1 --warm
+python3 demo/act6/fanout/fanout.py reclaim --rep 1
+python3 demo/act6/fanout/fanout.py report && python3 demo/act6/fanout/queries.py
+# --node-hourly <USD/h> before `report` reprices node_cost.csv; without it the priced file is kept.
+# --node-hourly-region <region>=<USD/h> prices nodes in another region; --tag=<suffix> marks run IDs.
+```
+
+### Region change: `us-central1` → `europe-west1`
+
+Spot L4 capacity in `us-central1` ran out for most of the night. From
+05:17Z, attempts in all three zones got `GCE out of resources` (22 stockouts in
+`fanout/data/stockouts.csv`). Rather than wait it out, the remaining runs moved
+to the zone the capacity advisor ranked first
+(`capacity-advisor analyze`, profile `g2-standard-8 × 4`, 14:18Z):
+`europe-west1-b`, obtainability 0.90 and estimated uptime 3600 s, against 0.10
+and 60 s for `us-central1-b`. Spot L4 quota there was 0/16.
+
+The `europe-west1` stack was co-located: an Artifact Registry repo holding the
+same flattened image digest (copied with `crane copy`), a snapshot bucket, and a
+regional cluster with the same pool (`europe-west1-b` and `-c`, max 5). A fresh
+snapshot was taken there before any traffic. Every run in `europe-west1` got its
+nodes on the first try, all in `europe-west1-b`. The `us-central1` cluster,
+bucket and repos were deleted once `europe-west1` was serving.
+
+### Pull time on a fresh Spot node, Image streaming on
+
+| | Pull |
+|---|---|
+| Beat 4, Docker Hub image, streaming off | ~4 min (9.1 GB) |
+| First fresh node after mirroring to `us-central1` (streaming cache still cold) | 235.1 s |
+| First fresh node in `europe-west1` (snapshot's cold Pod) | 4.18 s |
+| Every fresh node in the runs, 56 Pods, both regions | **1.67–5.03 s** |
+
+The first pull of a newly mirrored image didn't benefit in `us-central1`; GKE
+documents this. In `europe-west1` the first pull already streamed. Every pull in
+the runs took under 5.1 s.
+
+### Ready and first 200 per N (`fanout/data/pods.csv`)
+
+Seconds after the `0 → N` scale command. E1 and E2 start from zero nodes; E3
+starts from four nodes that are already up and empty, so its node-Ready value
+is negative (the node was there before the scale).
+
+| region | exp | N | runs | Pods placed | node Ready p50 | Pod Ready p50 | Pod Ready max | first 200 p50 | first 200 max |
+|---|---|---|---|---|---|---|---|---|---|
+| all | E1 | 1 | 3 | 3 | 85.3 | 146.3 | 485.5 | 162.8 | 499.5 |
+| all | E2 | 2 | 3 | 6 | 100.8 | 158.3 | 183.4 | 171.0 | 196.6 |
+| all | E2 | 3 | 2 | 5 | 101.4 | 154.6 | 164.6 | 174.2 | 179.6 |
+| all | E2 | 4 | 3 | 12 | 59.3 | 121.3 | 276.3 | 135.1 | 293.1 |
+| all | **E3** | 4 | 3 | 12 | (warm) | **10.8** | **11.2** | **24.2** | **29.8** |
+| europe-west1 | E1 | 1 | 1 | 1 | 73.2 | 134.2 | 134.2 | 147.0 | 147.0 |
+| europe-west1 | E2 | 4 | 2 | 8 | 58.2 | 115.3 | 164.4 | 129.9 | 177.7 |
+| us-central1 | E1 | 1 | 2 | 2 | 256.9 | 315.9 | 485.5 | 331.1 | 499.5 |
+| us-central1 | E2 | 4 | 1 | 4 | 144.3 | 200.3 | 276.3 | 212.9 | 293.1 |
+
+E2 N=2 and N=3 ran only in `us-central1`; E3 only in `europe-west1`. The
+`us-central1` E1 row is skewed by one run whose node took 428 s to arrive.
+
+**Node bring-up dominates.** From container start to first 200 (sandbox
+restore, GPU state, first request) the p50 is 18.7–21.7 s at every N and in
+both regions, with no growth from N=1 to N=4. With the four nodes already up
+(E3), all four clones served their first 200 within 30 s of the scale command.
+
+### Every placed clone was a restore
+
+All 56 clones that got a node (38 from fan-out runs, 18 from the reclaim runs'
+replicas and replacements) passed all three Part 8 proofs. GKE logged
+`Successfully restored the pod from PodSnapshot`. The logs had zero cold-start
+lines. pid 1's uptime (up to 7.0 h) was far longer than the container's age.
+Every clone's `/proc/gvisor/checkpoint` watcher woke with `restore`. Every node
+in both regions reported the same CPU platform (Intel Cascade Lake), and **no
+restore failed, CPUID or otherwise**.
+
+> **Finding (restore event timing).** On GKE 1.37.3 the `Successfully restored`
+> event is emitted ~20 s *after* the Pod is already Ready. Don't use it to time
+> a restore. Time it from inside the sandbox instead: a process that opened
+> `/proc/gvisor/checkpoint` before the snapshot unblocks at the moment of
+> restore and reads `restore`. A process that opens the file after the restore
+> waits for the next checkpoint.
+
+### Reclaim recovery with Image streaming (`fanout/data/reclaim.csv`)
+
+Two replicas up on fresh nodes, then `simulate-maintenance-event` on one
+replica's node. Recovery is reclaim → the replacement's first 200.
+
+| run | victim zone | replacement zone | node Ready | pull | Pod Ready | first 200 |
+|---|---|---|---|---|---|---|
+| E4-r3 | us-central1-c | us-central1-c | 178.6 | 3.3 | 236.6 | 249.4 |
+| E4-r1-euw1 | europe-west1-b | europe-west1-b | 261.6 | 5.0 | 315.6 | 327.5 |
+| E4-r2-euw1 | europe-west1-b | europe-west1-b | 188.7 | 2.7 | 251.7 | 267.7 |
+| E4-r3-euw1 | europe-west1-b | europe-west1-b | 204.2 | 2.1 | 265.2 | 278.0 |
+
+| region | runs | recovery p50 | recovery max | vs Beat 4's 408.5 s at p50 |
+|---|---|---|---|---|
+| all | 4 | **272.8 s** | 327.5 s | **33% less** |
+| europe-west1 | 3 | 278.0 s | 327.5 s | 32% less |
+| us-central1 | 1 | 249.4 s | 249.4 s | 39% less |
+
+Streaming took the ~4 min image pull out of recovery: the replacement's pull
+was 2.1–5.0 s. What's left is getting a new Spot node (178–262 s to node Ready
+after the reclaim), then about 60 s to restore and serve. Every replacement was
+a restore. Beat 4's replacement landed in a different zone; these four landed
+in the victim's zone.
+
+Two earlier `us-central1` reclaim runs lost their prober output when the
+reclaim cut the long-lived `kubectl exec` stream (`websocket: close 1006`), so
+they have no recovery number. The prober now runs detached inside its Pod and
+the harness polls files written there; every `europe-west1` reclaim ran with it.
+
+### What the clones share (`fanout/data/collisions.csv`)
+
+| State | Collided across clones? |
+|---|---|
+| Hostname, Pod IP | No: distinct within every run (49 clones, 18 multi-replica runs). Pod IPs repeat *across* runs (12 unique) because each fresh node gets a recycled Pod CIDR |
+| vLLM request ID (`cmpl-…`, minted from `os.urandom`) | No, all distinct |
+| **OpenTelemetry trace ID** | **Yes, in 17 of 18 runs.** Clones of one snapshot draw from one shared sequence. The `us-central1` snapshot's clones gave `7d3536f0…` (or the next ID, `10b2310f…`) for their first request; every `europe-west1` clone gave `92942b98…`. 3 distinct first-request IDs across 56 Pods, 5 second-request IDs. In the one run without a collision, its two clones were one step apart in the same sequence |
+| Process start time | Yes, by design: every clone is the same process (one origin process per snapshot) |
+
+The OTel Python SDK's default ID generator draws from `random`, whose state is
+in the snapshot, so every clone emits the same sequence of trace IDs. Traces
+from different replicas merge in the backend, and ratio-based samplers make the
+same decision on every clone. Reseed `random` on restore (the
+`/proc/gvisor/checkpoint` watcher is a natural hook) or use a
+`SystemRandom`-backed ID generator.
+
+### Spot capacity (`fanout/data/stockouts.csv`)
+
+Spot L4 capacity in `us-central1` came and went all night, then stayed out.
+22 attempts got no node, or not enough nodes, within 10 minutes
+(`ZONE_RESOURCE_POOL_EXHAUSTED` in all three zones). In one N=3 run a node was
+preempted 4 s after its clone started, and the replacement couldn't get
+capacity. A stockout costs time but no GPU money, and the harness scales
+everything back to 0 after one. `europe-west1` had no stockouts.
+
+### Spend (`fanout/data/node_cost.csv`, `fanout/data/spend_other.csv`)
+
+GPU nodes: 7.681 node-hours, $4.00. Spot `g2-standard-8` is priced from the
+Cloud Billing Catalog at $0.510832/h in `us-central1` and $0.534376/h in
+`europe-west1`, from GCE instance creation to deletion. Everything else (both
+clusters' fees and default nodes, Cloud Build, the image copy, storage, disks)
+came to $4.59, for **$8.59 in total**. Every resource carried
+`prototype=vllm-fanout`.
+
+### Not measured
+
+E2 N=2 and N=3 have 3 and 2 runs (`us-central1` only). E5 was optional and
+was not run.
+
+---
+
 ## Beat 5 — teardown (LIVE, durably authorized)
 
 ```bash

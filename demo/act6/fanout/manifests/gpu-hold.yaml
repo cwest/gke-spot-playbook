@@ -1,0 +1,43 @@
+# Holds N already-running L4 nodes for experiment E3 (restore onto warm nodes).
+#
+# Each replica requests one GPU, so the autoscaler brings up one node per
+# replica. fanout.py scales this to N, waits until every replica is Running on
+# its own node, scales it back to 0 and then issues the vLLM 0->N scale, so the
+# clones land on nodes that are already up. The pause container does nothing.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gpu-hold
+  namespace: act6-fanout
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: gpu-hold
+  template:
+    metadata:
+      labels:
+        app: gpu-hold
+    spec:
+      runtimeClassName: gvisor
+      terminationGracePeriodSeconds: 0
+      nodeSelector:
+        cloud.google.com/gke-nodepool: l4-gvisor-spot
+      tolerations:
+      - key: cloud.google.com/gke-spot
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+      containers:
+      - name: pause
+        image: registry.k8s.io/pause:3.10
+        resources:
+          requests:
+            cpu: 100m
+            memory: 64Mi
+            nvidia.com/gpu: "1"
+          limits:
+            nvidia.com/gpu: "1"

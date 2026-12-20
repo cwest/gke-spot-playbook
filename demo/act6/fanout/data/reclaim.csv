@@ -1,0 +1,5 @@
+run_id,rep,t0,victim_pod,victim_node,victim_zone,pod,node,zone,fresh_node,node_ready_s,pull_s,restored_s,ready_s,first_200_s,restored,restore_failure
+E4-r3,3,2026-12-20T11:58:04.443Z,vllm-79fbb9f569-4wlqx,gke-act6-fanout-l4-gvisor-spot-2b6718af-z45k,us-central1-c,vllm-79fbb9f569-bmq7m,gke-act6-fanout-l4-gvisor-spot-2b6718af-z45k,us-central1-c,True,178.557,3.305,244.129,236.557,249.439,True,
+E4-r1-euw1,1,2026-12-20T15:01:31.406Z,vllm-7c667bb5cc-blmz2,gke-act6-fanout-l4-gvisor-spot-5aee28c9-twm6,europe-west1-b,vllm-7c667bb5cc-mlzn2,gke-act6-fanout-l4-gvisor-spot-5aee28c9-twm6,europe-west1-b,True,261.594,5.033,322.309,315.594,327.453,True,
+E4-r2-euw1,2,2026-12-20T15:13:29.347Z,vllm-7c667bb5cc-s8769,gke-act6-fanout-l4-gvisor-spot-5aee28c9-rgvh,europe-west1-b,vllm-7c667bb5cc-csm4r,gke-act6-fanout-l4-gvisor-spot-5aee28c9-rgvh,europe-west1-b,True,188.653,2.7,258.55,251.653,267.656,True,
+E4-r3-euw1,3,2026-12-20T15:23:07.812Z,vllm-7c667bb5cc-ft58s,gke-act6-fanout-l4-gvisor-spot-5aee28c9-phjd,europe-west1-b,vllm-7c667bb5cc-9hkzz,gke-act6-fanout-l4-gvisor-spot-5aee28c9-phjd,europe-west1-b,True,204.188,2.051,272.922,265.188,278.024,True,
