@@ -1,0 +1,6 @@
+item,quantity,unit,usd_per_unit,usd
+GKE cluster management fee (act6-fanout; 2026-12-20 03:23Z to 09:05Z),5.7,h,0.10,0.57
+default-pool e2-standard-4 on-demand node (same window),5.7,h,0.134,0.76
+Cloud Build E2_HIGHCPU_8 image flatten (03:32:52Z to 04:12:12Z),39.3,build-min,0.016,0.63
+GCS snapshot storage (two snapshots; 16.3 GB + 16.2 GB; ~5 h),0.0011,GB-month x32.5,0.020,0.01
+Artifact Registry flattened image (9.0 GB; ~5 h),0.0063,GB-month x9.0,0.10,0.01

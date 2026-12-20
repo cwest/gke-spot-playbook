@@ -1,0 +1,57 @@
+run_id,experiment,n,state_class,total,distinct,collided,values
+E1-n1-r1,E1,1,hostname,1,1,False,vllm-79fbb9f569-flrlv
+E1-n1-r1,E1,1,pod_ip,1,1,False,10.48.1.4
+E1-n1-r1,E1,1,request_id,1,1,False,cmpl-98916e5129b8d700
+E1-n1-r1,E1,1,request_id_with_header,1,1,False,cmpl-E1-n1-r1-vllm-79fbb9f569-flrlv-2
+E1-n1-r1,E1,1,otel_trace_id_first_request,1,1,False,7d3536f0e5ef4625fef52a3959387035
+E1-n1-r1,E1,1,otel_trace_id_second_request,1,1,False,10b2310fc4bcfa2d0ea8da302f4fd072
+E1-n1-r1,E1,1,process_start_time,1,1,False,origin spread 0.0 s
+E1-n1-r3,E1,1,hostname,1,1,False,vllm-79fbb9f569-jqlxx
+E1-n1-r3,E1,1,pod_ip,1,1,False,10.48.1.4
+E1-n1-r3,E1,1,request_id,1,1,False,cmpl-ae8b26efe0d1eb77
+E1-n1-r3,E1,1,request_id_with_header,1,1,False,cmpl-E1-n1-r3-vllm-79fbb9f569-jqlxx-2
+E1-n1-r3,E1,1,otel_trace_id_first_request,1,1,False,7d3536f0e5ef4625fef52a3959387035
+E1-n1-r3,E1,1,otel_trace_id_second_request,1,1,False,10b2310fc4bcfa2d0ea8da302f4fd072
+E1-n1-r3,E1,1,process_start_time,1,1,False,origin spread 0.0 s
+E2-n2-r1,E2,2,hostname,2,2,False,vllm-79fbb9f569-gnz75;vllm-79fbb9f569-nqdk9
+E2-n2-r1,E2,2,pod_ip,2,2,False,10.48.1.4;10.48.2.4
+E2-n2-r1,E2,2,request_id,2,2,False,cmpl-af0e50d6abea4f3a;cmpl-b054e7d04cda8b6b
+E2-n2-r1,E2,2,request_id_with_header,2,2,False,cmpl-E2-n2-r1-vllm-79fbb9f569-gnz75-2;cmpl-E2-n2-r1-vllm-79fbb9f569-nqdk9-2
+E2-n2-r1,E2,2,otel_trace_id_first_request,2,1,True,7d3536f0e5ef4625fef52a3959387035
+E2-n2-r1,E2,2,otel_trace_id_second_request,2,1,True,10b2310fc4bcfa2d0ea8da302f4fd072
+E2-n2-r1,E2,2,process_start_time,2,1,True,origin spread 0.1 s
+E2-n2-r2,E2,2,hostname,2,2,False,vllm-79fbb9f569-7flzg;vllm-79fbb9f569-mk9w5
+E2-n2-r2,E2,2,pod_ip,2,2,False,10.48.1.4;10.48.2.4
+E2-n2-r2,E2,2,request_id,2,2,False,cmpl-bd567c636d7016a7;cmpl-bde2cdb48662fc25
+E2-n2-r2,E2,2,request_id_with_header,2,2,False,cmpl-E2-n2-r2-vllm-79fbb9f569-7flzg-2;cmpl-E2-n2-r2-vllm-79fbb9f569-mk9w5-2
+E2-n2-r2,E2,2,otel_trace_id_first_request,2,1,True,7d3536f0e5ef4625fef52a3959387035
+E2-n2-r2,E2,2,otel_trace_id_second_request,2,1,True,10b2310fc4bcfa2d0ea8da302f4fd072
+E2-n2-r2,E2,2,process_start_time,2,1,True,origin spread 0.2 s
+E2-n2-r3,E2,2,hostname,2,2,False,vllm-79fbb9f569-27v2v;vllm-79fbb9f569-jzpm4
+E2-n2-r3,E2,2,pod_ip,2,2,False,10.48.1.4;10.48.2.4
+E2-n2-r3,E2,2,request_id,2,2,False,cmpl-96ae7d2d781d2716;cmpl-aab7947a3262d9ad
+E2-n2-r3,E2,2,request_id_with_header,2,2,False,cmpl-E2-n2-r3-vllm-79fbb9f569-27v2v-2;cmpl-E2-n2-r3-vllm-79fbb9f569-jzpm4-2
+E2-n2-r3,E2,2,otel_trace_id_first_request,2,1,True,7d3536f0e5ef4625fef52a3959387035
+E2-n2-r3,E2,2,otel_trace_id_second_request,2,1,True,10b2310fc4bcfa2d0ea8da302f4fd072
+E2-n2-r3,E2,2,process_start_time,2,1,True,origin spread 0.2 s
+E2-n3-r1,E2,3,hostname,2,2,False,vllm-79fbb9f569-67p9p;vllm-79fbb9f569-lz9zq
+E2-n3-r1,E2,3,pod_ip,2,2,False,10.48.2.4;10.48.3.4
+E2-n3-r1,E2,3,request_id,2,2,False,cmpl-af65d6547033d43a;cmpl-b4f7346538195bd0
+E2-n3-r1,E2,3,request_id_with_header,2,2,False,cmpl-E2-n3-r1-vllm-79fbb9f569-67p9p-2;cmpl-E2-n3-r1-vllm-79fbb9f569-lz9zq-2
+E2-n3-r1,E2,3,otel_trace_id_first_request,2,1,True,7d3536f0e5ef4625fef52a3959387035
+E2-n3-r1,E2,3,otel_trace_id_second_request,2,1,True,10b2310fc4bcfa2d0ea8da302f4fd072
+E2-n3-r1,E2,3,process_start_time,2,1,True,origin spread 0.1 s
+E2-n3-r3,E2,3,hostname,3,3,False,vllm-79fbb9f569-q4tvj;vllm-79fbb9f569-szvtk;vllm-79fbb9f569-zmhzm
+E2-n3-r3,E2,3,pod_ip,3,3,False,10.48.1.4;10.48.2.4;10.48.3.4
+E2-n3-r3,E2,3,request_id,3,3,False,cmpl-9839ae2c264cfcc9;cmpl-ae8d3c784aa15c73;cmpl-b1756db75ee776ef
+E2-n3-r3,E2,3,request_id_with_header,3,3,False,cmpl-E2-n3-r3-vllm-79fbb9f569-q4tvj-2;cmpl-E2-n3-r3-vllm-79fbb9f569-szvtk-2;cmpl-E2-n3-r3-vllm-79fbb9f569-zmhzm-2
+E2-n3-r3,E2,3,otel_trace_id_first_request,3,1,True,7d3536f0e5ef4625fef52a3959387035
+E2-n3-r3,E2,3,otel_trace_id_second_request,3,1,True,10b2310fc4bcfa2d0ea8da302f4fd072
+E2-n3-r3,E2,3,process_start_time,3,1,True,origin spread 0.2 s
+E2-n4-r2,E2,4,hostname,4,4,False,vllm-79fbb9f569-5gkmn;vllm-79fbb9f569-778hj;vllm-79fbb9f569-jtx6m;vllm-79fbb9f569-zt5dt
+E2-n4-r2,E2,4,pod_ip,4,4,False,10.48.1.4;10.48.2.4;10.48.3.4;10.48.4.4
+E2-n4-r2,E2,4,request_id,4,4,False,cmpl-80b9d5ad4a65f278;cmpl-894ff3717720fca2;cmpl-ae810768e78c5c8c;cmpl-be19478e6ae86000
+E2-n4-r2,E2,4,request_id_with_header,4,4,False,cmpl-E2-n4-r2-vllm-79fbb9f569-5gkmn-2;cmpl-E2-n4-r2-vllm-79fbb9f569-778hj-2;cmpl-E2-n4-r2-vllm-79fbb9f569-jtx6m-2;cmpl-E2-n4-r2-vllm-79fbb9f569-zt5dt-2
+E2-n4-r2,E2,4,otel_trace_id_first_request,4,2,True,10b2310fc4bcfa2d0ea8da302f4fd072;7d3536f0e5ef4625fef52a3959387035
+E2-n4-r2,E2,4,otel_trace_id_second_request,4,2,True,10b2310fc4bcfa2d0ea8da302f4fd072;a094be151b1cee38a0462cc3ccdce0e6
+E2-n4-r2,E2,4,process_start_time,4,1,True,origin spread 0.1 s

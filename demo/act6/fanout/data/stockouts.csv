@@ -1,0 +1,12 @@
+run_id,t0,n,placed,waited_s,failed_scaleups
+E1-n1-r2,2026-12-20T05:17:31.130Z,1,0,780.0,"ZONE_RESOURCE_POOL_EXHAUSTED in us-central1-a, us-central1-b, us-central1-c (GCE audit log 05:23:05-05:24:00Z); run aborted by hand, harness capacity timeout added after"
+E1-n1-r2,2026-12-20T05:28:52.790Z,1,0,609.6,Node scale up in zones us-central1-b associated with this pod failed: GCE out of resources. Pod is at risk of not being scheduled.
+E1-n1-r2,2026-12-20T05:49:16.991Z,1,0,603.6,Node scale up in zones us-central1-b associated with this pod failed: GCE out of resources. Pod is at risk of not being scheduled.
+E1-n1-r3,2026-12-20T05:59:35.752Z,1,0,600.9,
+E2-n4-r1,2026-12-20T07:11:03.535Z,4,0,601.7,
+E2-n3-r1,2026-12-20T06:48:34.619Z,3,2,1268.0,node 2b6718af-vmhc (us-central1-c) Spot-preempted 06:51:14Z (GCE instances.preempted) 4 s after its Pod's container started; replacement Pod unschedulable: GCE out of resources in us-central1-c then us-central1-a; prober stopped by hand at 07:09Z
+E2-n4-r1,2026-12-20T07:31:17.258Z,4,0,600.4,"Node scale up in zones us-central1-a, us-central1-b associated with this pod failed: GCE out of resources. Pod is at risk of not being scheduled. | Node scale up in zones us-central1-c associated with this pod failed: GCE out of resources. Pod is at risk of not being scheduled."
+E2-n3-r2,2026-12-20T07:41:28.918Z,3,0,610.0,
+E2-n3-r2,2026-12-20T08:01:50.603Z,3,0,610.9,"Node scale up in zones us-central1-a, us-central1-b associated with this pod failed: GCE out of resources. Pod is at risk of not being scheduled. | Node scale up in zones us-central1-c associated with this pod failed: GCE out of resources. Pod is at risk of not being scheduled."
+E2-n4-r2,2026-12-20T08:12:13.101Z,4,0,600.6,
+E2-n4-r3,2026-12-20T08:45:32.696Z,4,0,601.0,Node scale up in zones us-central1-b associated with this pod failed: GCE out of resources. Pod is at risk of not being scheduled. | Node scale up in zones us-central1-c associated with this pod failed: GCE out of resources. Pod is at risk of not being scheduled.

@@ -1,0 +1,2 @@
+snapshot,cold_pod,zone,cpu_platform,cold_pull_s,cold_ready_s,cold_container_started_s,snapshot_seconds,snapshot_bytes,image
+1466520d-3992-43ff-a9fd-3dc125612786,vllm-79fbb9f569-vtk97,us-central1-a,Intel Cascade Lake,4.21,433.313,174.313,59.8,32483656760,us-central1-docker.pkg.dev/example-sandbox/vllm-fanout/vllm-openai@sha256:ce5d8c41c039b0cf830f77f6880cff633d95244cecfa6c2739f6ac9e639979bc

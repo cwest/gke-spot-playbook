@@ -396,18 +396,32 @@ def ensure_zero(ctx):
         pool_to_zero(ctx, "pre-clean", {})
 
 
-def warm_nodes(ctx, n, run_id, seen):
+def warm_nodes(ctx, n, run_id, seen, limit):
+    """Bring up n empty GPU nodes; False (after scaling the holders to 0) on a stockout."""
     kubectl("-n", NS, "scale", "deployment/gpu-hold", f"--replicas={n}")
+    t0 = time.time()
 
     def running():
         pods = kjson("-n", NS, "get", "pods", "-l", "app=gpu-hold")["items"]
         ok = [p for p in pods if p["status"].get("phase") == "Running"]
         return len(ok) == n and len({p["spec"]["nodeName"] for p in ok}) == n
-    wait_until(running, 1800, interval=5, what=f"{n} warm GPU nodes")
+    try:
+        wait_until(running, limit, interval=5, what=f"{n} warm GPU nodes")
+    except TimeoutError:
+        pods = kjson("-n", NS, "get", "pods", "-l", "app=gpu-hold")["items"]
+        placed = sum(1 for p in pods if p["spec"].get("nodeName"))
+        rec = dict(run_id=run_id, t0=fl.iso(t0), n=n, placed=placed, waited_s=round(time.time() - t0, 1),
+                   failed_scaleups="warm-node hold (E3): not all nodes came up")
+        ctx.append_csv("stockouts.csv", list(rec), [rec])
+        log(f"STOCKOUT {run_id}: {placed}/{n} warm nodes after {rec['waited_s']} s")
+        record_nodes(ctx, run_id, seen)
+        kubectl("-n", NS, "scale", "deployment/gpu-hold", "--replicas=0")
+        return False
     record_nodes(ctx, run_id, seen)
     kubectl("-n", NS, "scale", "deployment/gpu-hold", "--replicas=0")
     wait_until(lambda: not kjson("-n", NS, "get", "pods", "-l", "app=gpu-hold")["items"], 300, what="hold pods gone")
     log(f"{n} warm nodes up and empty")
+    return True
 
 
 def stockout_watch(ctx, run_id, t0, n, proc, limit, exclude=()):
@@ -453,8 +467,9 @@ def cmd_run(ctx):
     run_id = f"{exp}-n{a.n}-r{a.rep}"
     seen = {}
     ensure_zero(ctx)
-    if a.warm:
-        warm_nodes(ctx, a.n, run_id, seen)
+    if a.warm and not warm_nodes(ctx, a.n, run_id, seen, a.capacity_timeout):
+        pool_to_zero(ctx, run_id, seen)
+        return 2
     proc = prober_start(run_id, a.n)
     time.sleep(2)
     t0 = time.time()
@@ -577,8 +592,19 @@ def main(argv=None):
     if a.cmd == "report":
         return cmd_report(a)
     ctx = Ctx(a)
-    rc = {"setup": cmd_setup, "snapshot": cmd_snapshot, "record-snapshot": cmd_record_snapshot, "run": cmd_run,
-          "reclaim": cmd_reclaim}[a.cmd](ctx)
+    cmds = {"setup": cmd_setup, "snapshot": cmd_snapshot, "record-snapshot": cmd_record_snapshot, "run": cmd_run,
+            "reclaim": cmd_reclaim}
+    try:
+        rc = cmds[a.cmd](ctx)
+    except BaseException:
+        # Never leave GPU nodes billing behind a crashed or interrupted run.
+        if a.cmd in ("snapshot", "run", "reclaim"):
+            log("run failed; scaling vllm, gpu-hold and the GPU pool to 0")
+            try:
+                pool_to_zero(ctx, f"{a.cmd}-aborted", {})
+            except Exception as e:  # noqa: BLE001 - report, keep the original error
+                log(f"cleanup failed, check the pool by hand: {e}")
+        raise
     return rc if isinstance(rc, int) else 0
 
 

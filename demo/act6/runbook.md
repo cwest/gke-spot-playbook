@@ -299,6 +299,117 @@ pull, which pre-pulling / a `DaemonSet` image warmer would remove.
 
 ---
 
+## Beat 6 — fan-out: one snapshot, N replicas, from zero (LIVE, partial)
+
+Beats 2 and 4 restore **one** replica at a time. GKE documents the same
+snapshot restoring into every new replica of an identical Pod spec. This beat
+measures that on Spot L4s: scale `0 → N` from fresh nodes, time every clone,
+check each one is a real restore, and record what the clones share.
+
+Run on **2026-12-20** in `example-sandbox` (`us-central1`), on a dedicated
+cluster `act6-fanout`, GKE `1.37.3-gke.1094000`, GPU driver `580.173.02`.
+The harness, manifests and queries are in [`fanout/`](fanout/); every number
+below comes from `fanout/data/*.csv` through `python3 fanout/queries.py`.
+
+### Setup changes from Beats 1–5
+
+- **Image streaming** is on for the cluster (`--enable-image-streaming`) and
+  the pool. `infra/09-serving-nodepool.sh` now sets it, checks Spot L4 quota,
+  and raises `--max-nodes` to 5.
+- **The image has to be flattened before streaming will serve it.** Docker
+  Hub's `vllm/vllm-openai:v0.27.1` amd64 manifest repeats a layer
+  (`sha256:a803e8b0…`), and v0.28.0 and v0.29.0 do the same. GKE downloads
+  images with duplicate layers in full, without streaming. `crane flatten`
+  into a `us-central1` Artifact Registry repo gives one 9.01 GB layer, and the
+  Deployment pins that by digest.
+- The snapshot is taken **after warmup and before any traffic** (no prompt in
+  the prefix cache): 16.2 GB, available 59.8 s after the manual trigger.
+- vLLM runs with `--otlp-traces-endpoint` pointed at an in-namespace
+  OpenTelemetry Collector, so every clone's trace IDs are visible.
+
+```bash
+python3 demo/act6/fanout/fanout.py setup      # namespace, collector, prober, CRDs
+python3 demo/act6/fanout/fanout.py snapshot
+python3 demo/act6/fanout/fanout.py run --experiment E2 --n 4 --rep 1
+python3 demo/act6/fanout/fanout.py report && python3 demo/act6/fanout/queries.py
+```
+
+### Pull time on a fresh Spot node, Image streaming on
+
+| | Pull |
+|---|---|
+| Beat 4, Docker Hub image, streaming off | ~4 min (9.1 GB) |
+| First fresh node after mirroring (streaming cache still cold) | 235.1 s |
+| Every later fresh node, 17 Pods | **1.89–4.88 s** |
+
+The first pull of a newly mirrored image doesn't benefit; GKE documents this.
+Every pull after that took under 5 s.
+
+### Ready and first 200 per N, fresh nodes (`fanout/data/pods.csv`)
+
+Seconds after the `0 → N` scale command:
+
+| N | runs | Pods | node Ready p50 | Pod Ready p50 | Pod Ready max | first 200 p50 | first 200 max |
+|---|---|---|---|---|---|---|---|
+| 1 | 2 | 2 | 256.9 | 315.9 | 485.5 | 331.1 | 499.5 |
+| 2 | 3 | 6 | 100.8 | 158.3 | 183.4 | 171.0 | 196.6 |
+| 3 | 2 | 5 | 101.4 | 154.6 | 164.6 | 174.2 | 179.6 |
+| 4 | 1 | 4 | 144.3 | 200.3 | 276.3 | 212.9 | 293.1 |
+
+The N=1 row is skewed by one run whose node took 428 s to arrive. **Node
+bring-up dominates.** From container start to first 200 (sandbox restore, GPU
+state, first request) the p50 is 18.7–21.7 s at every N, with no growth from
+N=1 to N=4.
+
+### Every placed clone was a restore
+
+All 17 clones that got a node passed all three Part 8 proofs. GKE logged
+`Successfully restored the pod from PodSnapshot`. The logs had zero cold-start
+lines. pid 1's uptime (3.7 h by the last run) was far longer than the container's
+age. Every clone's `/proc/gvisor/checkpoint` watcher woke with `restore`.
+Every node reported the same CPU platform (Intel Cascade Lake), and **no
+restore failed, CPUID or otherwise**.
+
+> **Finding (restore event timing).** On GKE 1.37.3 the `Successfully restored`
+> event is emitted ~20 s *after* the Pod is already Ready. Don't use it to time
+> a restore. Time it from inside the sandbox instead: a process that opened
+> `/proc/gvisor/checkpoint` before the snapshot unblocks at the moment of
+> restore and reads `restore`. A process that opens the file after the restore
+> waits for the next checkpoint.
+
+### What the clones share (`fanout/data/collisions.csv`)
+
+| State | Collided across clones? |
+|---|---|
+| Hostname, Pod IP | No, all 15 distinct in 6 runs |
+| vLLM request ID (`cmpl-…`, minted from `os.urandom`) | No, all distinct |
+| **OpenTelemetry trace ID** | **Yes, in all 6 runs.** The 17 restored clones drew from one shared sequence: 3 distinct IDs (`7d3536f0…`, `10b2310f…`, `a094be15…`) across 34 requests. 15 clones gave `7d3536f0…` for their first request; in one N=4 run, two clones began one step later in the same sequence |
+| Process start time | Yes, by design: every clone is the same process |
+
+The OTel Python SDK's default ID generator draws from `random`, whose state is
+in the snapshot, so every clone emits the same sequence of trace IDs. Traces
+from different replicas merge in the backend, and ratio-based samplers make the
+same decision on every clone. Reseed `random` on restore (the
+`/proc/gvisor/checkpoint` watcher is a natural hook) or use a
+`SystemRandom`-backed ID generator.
+
+### Spot capacity (`fanout/data/stockouts.csv`)
+
+Spot L4 capacity in `us-central1` came and went all night. Eleven attempts
+got no node, or not enough nodes, within 10 minutes (`ZONE_RESOURCE_POOL_EXHAUSTED`
+in all three zones). In one N=3 run a node was preempted 4 s after its clone
+started, and the replacement couldn't get capacity. A stockout costs time
+but no GPU money, and the harness scales everything back to 0 after one.
+
+### Not yet measured
+
+E2 N=4 has 1 of 3 runs; E1 has 2 of 3. E3 (0→4 onto running nodes) and E4
+(reclaim one of two replicas, against Beat 4's 408.5 s) were blocked by
+capacity and have not run. `fanout.py run --warm` and `fanout.py reclaim`
+implement them.
+
+---
+
 ## Beat 5 — teardown (LIVE, durably authorized)
 
 ```bash
