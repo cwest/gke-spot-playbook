@@ -1,0 +1,23 @@
+# R1: a six-pod gang whose only resource request is a DRA claim, on a node
+# with four simulated GPUs. Mirrors volcano-sh/volcano#6183.
+apiVersion: scheduling.volcano.sh/v1beta1
+kind: PodGroup
+metadata:
+  name: gang
+  namespace: r1
+spec:
+  minMember: 6
+  queue: default
+---
+apiVersion: resource.k8s.io/v1
+kind: ResourceClaimTemplate
+metadata:
+  name: one-gpu
+  namespace: r1
+spec:
+  spec:
+    devices:
+      requests:
+      - name: gpu
+        exactly:
+          deviceClassName: gpu.example.com

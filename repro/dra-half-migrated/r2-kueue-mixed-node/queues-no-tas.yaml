@@ -1,0 +1,38 @@
+# R2 workaround: the same quota on a ResourceFlavor with no Topology. Kueue
+# then only does quota and admission, and kube-scheduler (which decides each
+# DRA-backed extended resource per node) picks the node.
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: workers-no-tas
+spec:
+  nodeLabels:
+    repro.dev/pool: workers
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: cq
+spec:
+  namespaceSelector: {}
+  resourceGroups:
+  - coveredResources: [cpu, memory, example.com/gpu, example.com/resource]
+    flavors:
+    - name: workers-no-tas
+      resources:
+      - name: cpu
+        nominalQuota: "8"
+      - name: memory
+        nominalQuota: 8Gi
+      - name: example.com/gpu
+        nominalQuota: "4"
+      - name: example.com/resource
+        nominalQuota: "4"
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: lq
+  namespace: r2
+spec:
+  clusterQueue: cq

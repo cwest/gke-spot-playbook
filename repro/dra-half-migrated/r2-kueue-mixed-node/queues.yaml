@@ -1,0 +1,47 @@
+# R2 Kueue objects: one TAS flavor over both workers, quota for every resource
+# the Job asks for. KueueDRADeviceFeasibility (alpha) only runs inside
+# Topology-Aware Scheduling, so the flavor carries a Topology.
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: Topology
+metadata:
+  name: hosts
+spec:
+  levels:
+  - nodeLabel: kubernetes.io/hostname
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ResourceFlavor
+metadata:
+  name: workers
+spec:
+  nodeLabels:
+    repro.dev/pool: workers
+  topologyName: hosts
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: ClusterQueue
+metadata:
+  name: cq
+spec:
+  namespaceSelector: {}
+  resourceGroups:
+  - coveredResources: [cpu, memory, example.com/gpu, example.com/resource]
+    flavors:
+    - name: workers
+      resources:
+      - name: cpu
+        nominalQuota: "8"
+      - name: memory
+        nominalQuota: 8Gi
+      - name: example.com/gpu
+        nominalQuota: "4"
+      - name: example.com/resource
+        nominalQuota: "4"
+---
+apiVersion: kueue.x-k8s.io/v1beta2
+kind: LocalQueue
+metadata:
+  name: lq
+  namespace: r2
+spec:
+  clusterQueue: cq

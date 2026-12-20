@@ -1,0 +1,376 @@
+
+### 22:23:20Z  recorded 2026-12-20T22:23:20Z on Darwin arm64
+kind v0.33.0 | kubectl client v1.37.4 | helm v4.3.3+gcd79a89 | docker server 29.5.2
+pinned: kindest/node kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 | dra-example-driver chart 0.5.0 | sample-device-plugin registry.k8s.io/e2e-test-images/sample-device-plugin:1.8.0 | kueue 0.20.8 (unfixed) / 0.20.9 (fixed)
+
+### 22:23:21Z  phase unfixed: Kueue v0.20.8, KueueDRADeviceFeasibility on, TAS flavor
+$ kind create cluster --name r2-kueue --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --config repro/dra-half-migrated/lib/kind-config.yaml --wait 120s
+Creating cluster "r2-kueue" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦 📦 📦   ...
+ ✓ Preparing nodes 📦 📦 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+ • Joining worker nodes 🚜  ...
+ ✓ Joining worker nodes 🚜
+ • Waiting ≤ 2m0s for control-plane = Ready ⏳  ...
+ ✓ Waiting ≤ 2m0s for control-plane = Ready ⏳
+ • Ready after 8s 💚
+Set kubectl context to "kind-r2-kueue"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-r2-kueue
+
+Have a question, bug, or feature request? Let us know! https://kind.sigs.k8s.io/#community 🙂
+$ kubectl config use-context kind-r2-kueue
+Switched to context "kind-r2-kueue".
+$ kubectl label node r2-kueue-worker repro.dev/role=device-plugin --overwrite
+node/r2-kueue-worker labeled
+$ kubectl label node r2-kueue-worker2 repro.dev/role=dra --overwrite
+node/r2-kueue-worker2 labeled
+$ kubectl label node r2-kueue-worker r2-kueue-worker2 repro.dev/pool=workers --overwrite
+node/r2-kueue-worker labeled
+node/r2-kueue-worker2 labeled
+$ kubectl label node r2-kueue-worker repro.dev/device-plugin=true --overwrite
+node/r2-kueue-worker labeled
+$ kubectl label node r2-kueue-worker2 repro.dev/device-plugin=true --overwrite
+node/r2-kueue-worker2 labeled
+$ kubectl apply -f -
+daemonset.apps/sample-device-plugin created
+$ kubectl -n kube-system rollout status ds/sample-device-plugin --timeout=180s
+Waiting for daemon set "sample-device-plugin" rollout to finish: 0 of 2 updated pods are available...
+Waiting for daemon set "sample-device-plugin" rollout to finish: 1 of 2 updated pods are available...
+daemon set "sample-device-plugin" successfully rolled out
+waiting (<=120s): r2-kueue-worker publishes example.com/resource
+waiting (<=120s): r2-kueue-worker2 publishes example.com/resource
+$ helm upgrade --install dra-example-driver oci://registry.k8s.io/dra-example-driver/charts/dra-example-driver --version 0.5.0 --namespace dra-example-driver --create-namespace --set kubeletPlugin.numDevices=4 --set-string kubeletPlugin.nodeSelector.repro\.dev/role=dra --set deviceClass.extendedResourceName=example.com/gpu --wait --timeout 300s
+Release "dra-example-driver" does not exist. Installing it now.
+Pulled: registry.k8s.io/dra-example-driver/charts/dra-example-driver:0.5.0
+Digest: sha256:5f91e55ba97d985b12567c5cba90b15da8f23f507ac11f2ae20f75cd90d7f417
+NAME: dra-example-driver
+LAST DEPLOYED: Sun Dec 20 17:24:05 2026
+NAMESPACE: dra-example-driver
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+waiting (<=120s): ResourceSlice for r2-kueue-worker2
+$ kubectl get resourceslices -o custom-columns=NODE:.spec.nodeName,DRIVER:.spec.driver,DEVICES:.spec.devices[*].name
+NODE               DRIVER            DEVICES
+r2-kueue-worker2   gpu.example.com   gpu-0,gpu-1,gpu-2,gpu-3
+$ kubectl apply -f repro/dra-half-migrated/r2-kueue-mixed-node/deviceclasses.yaml
+deviceclass.resource.k8s.io/nic.example.com created
+$ kubectl get deviceclass -o custom-columns=NAME:.metadata.name,EXTENDED_RESOURCE:.spec.extendedResourceName
+NAME              EXTENDED_RESOURCE
+gpu.example.com   example.com/gpu
+nic.example.com   example.com/resource
+$ kubectl get nodes -o custom-columns=NAME:.metadata.name,ROLE:.metadata.labels.repro\.dev/role,EXAMPLE_RESOURCE:.status.allocatable.example\.com/resource,EXAMPLE_GPU:.status.allocatable.example\.com/gpu
+NAME                     ROLE            EXAMPLE_RESOURCE   EXAMPLE_GPU
+r2-kueue-control-plane   <none>          <none>             <none>
+r2-kueue-worker          device-plugin   2                  <none>
+r2-kueue-worker2         dra             2                  <none>
+$ kubectl create ns r2
+namespace/r2 created
+$ helm upgrade --install kueue oci://registry.k8s.io/kueue/charts/kueue --version 0.20.8 --namespace kueue-system --create-namespace --set controllerManager.featureGates[0].name=KueueDRADeviceFeasibility --set controllerManager.featureGates[0].enabled=true --wait --timeout 300s
+Release "kueue" does not exist. Installing it now.
+Pulled: registry.k8s.io/kueue/charts/kueue:0.20.8
+Digest: sha256:11f05e9a2d51c1e4c97ec5572bdc5d405f8492c0b6051b3dc9232cda751470b2
+NAME: kueue
+LAST DEPLOYED: Sun Dec 20 17:24:12 2026
+NAMESPACE: kueue-system
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+$ kubectl -n kueue-system get deploy kueue-controller-manager -o jsonpath={.spec.template.spec.containers[0].image}{"  args: "}{.spec.template.spec.containers[0].args}{"\n"}
+registry.k8s.io/kueue/kueue:v0.20.8  args: ["--config=/controller_manager_config.yaml","--zap-log-level=2","--feature-gates=KueueDRADeviceFeasibility=true"]
+waiting (<=120s): Kueue webhook accepts objects
+$ kubectl apply -f repro/dra-half-migrated/r2-kueue-mixed-node/queues.yaml
+topology.kueue.x-k8s.io/hosts created
+resourceflavor.kueue.x-k8s.io/workers created
+clusterqueue.kueue.x-k8s.io/cq created
+localqueue.kueue.x-k8s.io/lq created
+$ kubectl get resourceflavor -o custom-columns=NAME:.metadata.name,TOPOLOGY:.spec.topologyName
+NAME      TOPOLOGY
+workers   hosts
+$ kubectl apply -f repro/dra-half-migrated/r2-kueue-mixed-node/job.yaml
+job.batch/mixed created
+waiting (<=120s): Workload admitted
+timed out after 120s waiting for: Workload admitted
+$ kubectl -n r2 get workloads -o jsonpath={range .items[*]}{range .status.conditions[*]}{.type}={.status} reason={.reason} message={.message}{"\n"}{end}{end}
+PodsReady=False reason=WaitForStart message=Not all pods are ready or succeeded
+QuotaReserved=False reason=TopologyPlacementFailed message=couldn't assign flavors to pod set main: topology "hosts" doesn't allow to fit any of 1 pod(s); all pods must fit in a single "kubernetes.io/hostname" topology domain. Total nodes: 2; excluded: draNoFit: 2
+Admitted=False reason=NoReservation message=The workload has no reservation
+$ kind delete cluster --name r2-kueue
+Deleting cluster "r2-kueue" ...
+Deleted nodes: ["r2-kueue-control-plane" "r2-kueue-worker" "r2-kueue-worker2"]
+
+### 22:26:39Z  phase fixed: Kueue v0.20.9, KueueDRADeviceFeasibility on, TAS flavor
+$ kind create cluster --name r2-kueue --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --config repro/dra-half-migrated/lib/kind-config.yaml --wait 120s
+Creating cluster "r2-kueue" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦 📦 📦   ...
+ ✓ Preparing nodes 📦 📦 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+ • Joining worker nodes 🚜  ...
+ ✓ Joining worker nodes 🚜
+ • Waiting ≤ 2m0s for control-plane = Ready ⏳  ...
+ ✓ Waiting ≤ 2m0s for control-plane = Ready ⏳
+ • Ready after 9s 💚
+Set kubectl context to "kind-r2-kueue"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-r2-kueue
+
+Have a nice day! 👋
+$ kubectl config use-context kind-r2-kueue
+Switched to context "kind-r2-kueue".
+$ kubectl label node r2-kueue-worker repro.dev/role=device-plugin --overwrite
+node/r2-kueue-worker labeled
+$ kubectl label node r2-kueue-worker2 repro.dev/role=dra --overwrite
+node/r2-kueue-worker2 labeled
+$ kubectl label node r2-kueue-worker r2-kueue-worker2 repro.dev/pool=workers --overwrite
+node/r2-kueue-worker labeled
+node/r2-kueue-worker2 labeled
+$ kubectl label node r2-kueue-worker repro.dev/device-plugin=true --overwrite
+node/r2-kueue-worker labeled
+$ kubectl label node r2-kueue-worker2 repro.dev/device-plugin=true --overwrite
+node/r2-kueue-worker2 labeled
+$ kubectl apply -f -
+daemonset.apps/sample-device-plugin created
+$ kubectl -n kube-system rollout status ds/sample-device-plugin --timeout=180s
+Waiting for daemon set "sample-device-plugin" rollout to finish: 0 of 2 updated pods are available...
+Waiting for daemon set "sample-device-plugin" rollout to finish: 1 of 2 updated pods are available...
+daemon set "sample-device-plugin" successfully rolled out
+waiting (<=120s): r2-kueue-worker publishes example.com/resource
+waiting (<=120s): r2-kueue-worker2 publishes example.com/resource
+$ helm upgrade --install dra-example-driver oci://registry.k8s.io/dra-example-driver/charts/dra-example-driver --version 0.5.0 --namespace dra-example-driver --create-namespace --set kubeletPlugin.numDevices=4 --set-string kubeletPlugin.nodeSelector.repro\.dev/role=dra --set deviceClass.extendedResourceName=example.com/gpu --wait --timeout 300s
+Release "dra-example-driver" does not exist. Installing it now.
+Pulled: registry.k8s.io/dra-example-driver/charts/dra-example-driver:0.5.0
+Digest: sha256:5f91e55ba97d985b12567c5cba90b15da8f23f507ac11f2ae20f75cd90d7f417
+NAME: dra-example-driver
+LAST DEPLOYED: Sun Dec 20 17:27:23 2026
+NAMESPACE: dra-example-driver
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+waiting (<=120s): ResourceSlice for r2-kueue-worker2
+$ kubectl get resourceslices -o custom-columns=NODE:.spec.nodeName,DRIVER:.spec.driver,DEVICES:.spec.devices[*].name
+NODE               DRIVER            DEVICES
+r2-kueue-worker2   gpu.example.com   gpu-0,gpu-1,gpu-2,gpu-3
+$ kubectl apply -f repro/dra-half-migrated/r2-kueue-mixed-node/deviceclasses.yaml
+deviceclass.resource.k8s.io/nic.example.com created
+$ kubectl get deviceclass -o custom-columns=NAME:.metadata.name,EXTENDED_RESOURCE:.spec.extendedResourceName
+NAME              EXTENDED_RESOURCE
+gpu.example.com   example.com/gpu
+nic.example.com   example.com/resource
+$ kubectl get nodes -o custom-columns=NAME:.metadata.name,ROLE:.metadata.labels.repro\.dev/role,EXAMPLE_RESOURCE:.status.allocatable.example\.com/resource,EXAMPLE_GPU:.status.allocatable.example\.com/gpu
+NAME                     ROLE            EXAMPLE_RESOURCE   EXAMPLE_GPU
+r2-kueue-control-plane   <none>          <none>             <none>
+r2-kueue-worker          device-plugin   2                  <none>
+r2-kueue-worker2         dra             2                  <none>
+$ kubectl create ns r2
+namespace/r2 created
+$ helm upgrade --install kueue oci://registry.k8s.io/kueue/charts/kueue --version 0.20.9 --namespace kueue-system --create-namespace --set controllerManager.featureGates[0].name=KueueDRADeviceFeasibility --set controllerManager.featureGates[0].enabled=true --wait --timeout 300s
+Release "kueue" does not exist. Installing it now.
+Pulled: registry.k8s.io/kueue/charts/kueue:0.20.9
+Digest: sha256:3c959f45e2c1644bef996382cf5f76346930c02ede35d85c1ae9f63e52d442dd
+NAME: kueue
+LAST DEPLOYED: Sun Dec 20 17:27:31 2026
+NAMESPACE: kueue-system
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+$ kubectl -n kueue-system get deploy kueue-controller-manager -o jsonpath={.spec.template.spec.containers[0].image}{"  args: "}{.spec.template.spec.containers[0].args}{"\n"}
+registry.k8s.io/kueue/kueue:v0.20.9  args: ["--config=/controller_manager_config.yaml","--zap-log-level=2","--feature-gates=KueueDRADeviceFeasibility=true"]
+waiting (<=120s): Kueue webhook accepts objects
+$ kubectl apply -f repro/dra-half-migrated/r2-kueue-mixed-node/queues.yaml
+topology.kueue.x-k8s.io/hosts created
+resourceflavor.kueue.x-k8s.io/workers created
+clusterqueue.kueue.x-k8s.io/cq created
+localqueue.kueue.x-k8s.io/lq created
+$ kubectl get resourceflavor -o custom-columns=NAME:.metadata.name,TOPOLOGY:.spec.topologyName
+NAME      TOPOLOGY
+workers   hosts
+$ kubectl apply -f repro/dra-half-migrated/r2-kueue-mixed-node/job.yaml
+job.batch/mixed created
+waiting (<=120s): Workload admitted
+$ kubectl -n r2 get workloads -o jsonpath={range .items[*]}{range .status.conditions[*]}{.type}={.status} reason={.reason} message={.message}{"\n"}{end}{end}
+PodsReady=True reason=Started message=All pods reached readiness and the workload is running
+QuotaReserved=True reason=QuotaReserved message=Quota reserved in ClusterQueue cq
+Admitted=True reason=Admitted message=The workload is admitted
+waiting (<=120s): Job pod Running
+$ kubectl -n r2 get pods -o wide
+NAME          READY   STATUS    RESTARTS   AGE   IP           NODE               NOMINATED NODE   READINESS GATES
+mixed-9nvbc   1/1     Running   0          2s    10.244.1.4   r2-kueue-worker2   <none>           <none>
+$ kubectl -n r2 get resourceclaims -o custom-columns=NAME:.metadata.name,DEVICES:.status.allocation.devices.results[*].device,DRIVER:.status.allocation.devices.results[*].driver
+NAME                                   DEVICES   DRIVER
+mixed-9nvbc-extended-resources-7xgm4   gpu-0     gpu.example.com
+$ kind delete cluster --name r2-kueue
+Deleting cluster "r2-kueue" ...
+Deleted nodes: ["r2-kueue-worker" "r2-kueue-control-plane" "r2-kueue-worker2"]
+
+### 22:27:50Z  phase gate-off: Kueue v0.20.8, KueueDRADeviceFeasibility off (default), TAS flavor
+$ kind create cluster --name r2-kueue --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --config repro/dra-half-migrated/lib/kind-config.yaml --wait 120s
+Creating cluster "r2-kueue" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦 📦 📦   ...
+ ✓ Preparing nodes 📦 📦 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+ • Joining worker nodes 🚜  ...
+ ✓ Joining worker nodes 🚜
+ • Waiting ≤ 2m0s for control-plane = Ready ⏳  ...
+ ✓ Waiting ≤ 2m0s for control-plane = Ready ⏳
+ • Ready after 9s 💚
+Set kubectl context to "kind-r2-kueue"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-r2-kueue
+
+Not sure what to do next? 😅  Check out https://kind.sigs.k8s.io/docs/user/quick-start/
+$ kubectl config use-context kind-r2-kueue
+Switched to context "kind-r2-kueue".
+$ kubectl label node r2-kueue-worker repro.dev/role=device-plugin --overwrite
+node/r2-kueue-worker labeled
+$ kubectl label node r2-kueue-worker2 repro.dev/role=dra --overwrite
+node/r2-kueue-worker2 labeled
+$ kubectl label node r2-kueue-worker r2-kueue-worker2 repro.dev/pool=workers --overwrite
+node/r2-kueue-worker labeled
+node/r2-kueue-worker2 labeled
+$ kubectl label node r2-kueue-worker repro.dev/device-plugin=true --overwrite
+node/r2-kueue-worker labeled
+$ kubectl label node r2-kueue-worker2 repro.dev/device-plugin=true --overwrite
+node/r2-kueue-worker2 labeled
+$ kubectl apply -f -
+daemonset.apps/sample-device-plugin created
+$ kubectl -n kube-system rollout status ds/sample-device-plugin --timeout=180s
+Waiting for daemon set "sample-device-plugin" rollout to finish: 0 of 2 updated pods are available...
+Waiting for daemon set "sample-device-plugin" rollout to finish: 1 of 2 updated pods are available...
+daemon set "sample-device-plugin" successfully rolled out
+waiting (<=120s): r2-kueue-worker publishes example.com/resource
+waiting (<=120s): r2-kueue-worker2 publishes example.com/resource
+$ helm upgrade --install dra-example-driver oci://registry.k8s.io/dra-example-driver/charts/dra-example-driver --version 0.5.0 --namespace dra-example-driver --create-namespace --set kubeletPlugin.numDevices=4 --set-string kubeletPlugin.nodeSelector.repro\.dev/role=dra --set deviceClass.extendedResourceName=example.com/gpu --wait --timeout 300s
+Release "dra-example-driver" does not exist. Installing it now.
+Pulled: registry.k8s.io/dra-example-driver/charts/dra-example-driver:0.5.0
+Digest: sha256:5f91e55ba97d985b12567c5cba90b15da8f23f507ac11f2ae20f75cd90d7f417
+NAME: dra-example-driver
+LAST DEPLOYED: Sun Dec 20 17:28:35 2026
+NAMESPACE: dra-example-driver
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+waiting (<=120s): ResourceSlice for r2-kueue-worker2
+$ kubectl get resourceslices -o custom-columns=NODE:.spec.nodeName,DRIVER:.spec.driver,DEVICES:.spec.devices[*].name
+NODE               DRIVER            DEVICES
+r2-kueue-worker2   gpu.example.com   gpu-0,gpu-1,gpu-2,gpu-3
+$ kubectl apply -f repro/dra-half-migrated/r2-kueue-mixed-node/deviceclasses.yaml
+deviceclass.resource.k8s.io/nic.example.com created
+$ kubectl get deviceclass -o custom-columns=NAME:.metadata.name,EXTENDED_RESOURCE:.spec.extendedResourceName
+NAME              EXTENDED_RESOURCE
+gpu.example.com   example.com/gpu
+nic.example.com   example.com/resource
+$ kubectl get nodes -o custom-columns=NAME:.metadata.name,ROLE:.metadata.labels.repro\.dev/role,EXAMPLE_RESOURCE:.status.allocatable.example\.com/resource,EXAMPLE_GPU:.status.allocatable.example\.com/gpu
+NAME                     ROLE            EXAMPLE_RESOURCE   EXAMPLE_GPU
+r2-kueue-control-plane   <none>          <none>             <none>
+r2-kueue-worker          device-plugin   2                  <none>
+r2-kueue-worker2         dra             2                  <none>
+$ kubectl create ns r2
+namespace/r2 created
+$ helm upgrade --install kueue oci://registry.k8s.io/kueue/charts/kueue --version 0.20.8 --namespace kueue-system --create-namespace --wait --timeout 300s
+Release "kueue" does not exist. Installing it now.
+Pulled: registry.k8s.io/kueue/charts/kueue:0.20.8
+Digest: sha256:11f05e9a2d51c1e4c97ec5572bdc5d405f8492c0b6051b3dc9232cda751470b2
+NAME: kueue
+LAST DEPLOYED: Sun Dec 20 17:28:42 2026
+NAMESPACE: kueue-system
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+$ kubectl -n kueue-system get deploy kueue-controller-manager -o jsonpath={.spec.template.spec.containers[0].image}{"  args: "}{.spec.template.spec.containers[0].args}{"\n"}
+registry.k8s.io/kueue/kueue:v0.20.8  args: ["--config=/controller_manager_config.yaml","--zap-log-level=2"]
+waiting (<=120s): Kueue webhook accepts objects
+$ kubectl apply -f repro/dra-half-migrated/r2-kueue-mixed-node/queues.yaml
+topology.kueue.x-k8s.io/hosts created
+resourceflavor.kueue.x-k8s.io/workers created
+clusterqueue.kueue.x-k8s.io/cq created
+localqueue.kueue.x-k8s.io/lq created
+$ kubectl get resourceflavor -o custom-columns=NAME:.metadata.name,TOPOLOGY:.spec.topologyName
+NAME      TOPOLOGY
+workers   hosts
+$ kubectl apply -f repro/dra-half-migrated/r2-kueue-mixed-node/job.yaml
+job.batch/mixed created
+waiting (<=120s): Workload admitted
+timed out after 120s waiting for: Workload admitted
+$ kubectl -n r2 get workloads -o jsonpath={range .items[*]}{range .status.conditions[*]}{.type}={.status} reason={.reason} message={.message}{"\n"}{end}{end}
+PodsReady=False reason=WaitForStart message=Not all pods are ready or succeeded
+QuotaReserved=False reason=TopologyPlacementFailed message=couldn't assign flavors to pod set main: topology "hosts" doesn't allow to fit any of 1 pod(s); all pods must fit in a single "kubernetes.io/hostname" topology domain. Total nodes: 2; excluded: resource "example.com/gpu": 2
+Admitted=False reason=NoReservation message=The workload has no reservation
+
+### 22:32:40Z  phase workaround: same cluster, flavor without a Topology (no TAS)
+$ kubectl -n r2 delete job mixed --ignore-not-found --wait=true
+job.batch "mixed" deleted from r2 namespace
+$ kubectl -n r2 delete localqueue lq --ignore-not-found --wait=true
+localqueue.kueue.x-k8s.io "lq" deleted from r2 namespace
+$ kubectl delete clusterqueue cq --ignore-not-found --wait=true
+clusterqueue.kueue.x-k8s.io "cq" deleted
+$ kubectl delete resourceflavor --all --wait=true
+resourceflavor.kueue.x-k8s.io "workers" deleted
+$ kubectl delete topology --all --wait=true
+topology.kueue.x-k8s.io "hosts" deleted
+$ kubectl apply -f repro/dra-half-migrated/r2-kueue-mixed-node/queues-no-tas.yaml
+resourceflavor.kueue.x-k8s.io/workers-no-tas created
+clusterqueue.kueue.x-k8s.io/cq created
+localqueue.kueue.x-k8s.io/lq created
+$ kubectl get resourceflavor -o custom-columns=NAME:.metadata.name,TOPOLOGY:.spec.topologyName
+NAME             TOPOLOGY
+workers-no-tas   <none>
+$ kubectl apply -f repro/dra-half-migrated/r2-kueue-mixed-node/job-no-tas.yaml
+job.batch/mixed created
+waiting (<=120s): Workload admitted
+$ kubectl -n r2 get workloads -o jsonpath={range .items[*]}{range .status.conditions[*]}{.type}={.status} reason={.reason} message={.message}{"\n"}{end}{end}
+PodsReady=False reason=WaitForStart message=Not all pods are ready or succeeded
+QuotaReserved=True reason=QuotaReserved message=Quota reserved in ClusterQueue cq
+Admitted=True reason=Admitted message=The workload is admitted
+waiting (<=120s): Job pod Running
+$ kubectl -n r2 get pods -o wide
+NAME          READY   STATUS    RESTARTS   AGE   IP           NODE               NOMINATED NODE   READINESS GATES
+mixed-wgdmc   1/1     Running   0          2s    10.244.2.4   r2-kueue-worker2   <none>           <none>
+$ kubectl -n r2 get resourceclaims -o custom-columns=NAME:.metadata.name,DEVICES:.status.allocation.devices.results[*].device,DRIVER:.status.allocation.devices.results[*].driver
+NAME                                   DEVICES   DRIVER
+mixed-wgdmc-extended-resources-t8259   gpu-0     gpu.example.com
+$ kind delete cluster --name r2-kueue
+Deleting cluster "r2-kueue" ...
+Deleted nodes: ["r2-kueue-worker2" "r2-kueue-worker" "r2-kueue-control-plane"]
+
+### 22:32:47Z  results
+VERDICT R2 unfixed v0.20.8 (gate on, TAS): REPRODUCED, Workload not admitted in 120s
+VERDICT R2 fixed v0.20.9 (gate on, TAS): GONE, admitted and running on the mixed node
+VERDICT R2 gate off on v0.20.8 (TAS): NOT A WORKAROUND, Workload not admitted in 120s
+VERDICT R2 workaround on v0.20.8 (gate off, no TAS): HOLDS, admitted and running on the mixed node

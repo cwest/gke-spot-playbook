@@ -1,0 +1,202 @@
+
+### 22:32:48Z  recorded 2026-12-20T22:32:48Z on Darwin arm64
+kind v0.33.0 | kubectl client v1.37.4 | helm v4.3.3+gcd79a89 | docker server 29.5.2
+pinned: kindest/node kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 | dra-example-driver chart 0.5.0 | hami-dra chart 0.2.4 | cert-manager v1.21.3
+
+### 22:32:50Z  phase unfixed: HAMi-DRA chart 0.2.4
+$ kind create cluster --name r3-hami --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --config repro/dra-half-migrated/lib/kind-config.yaml --wait 120s
+Creating cluster "r3-hami" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦 📦 📦   ...
+ ✓ Preparing nodes 📦 📦 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+ • Joining worker nodes 🚜  ...
+ ✓ Joining worker nodes 🚜
+ • Waiting ≤ 2m0s for control-plane = Ready ⏳  ...
+ ✓ Waiting ≤ 2m0s for control-plane = Ready ⏳
+ • Ready after 1s 💚
+Set kubectl context to "kind-r3-hami"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-r3-hami
+
+Not sure what to do next? 😅  Check out https://kind.sigs.k8s.io/docs/user/quick-start/
+$ kubectl config use-context kind-r3-hami
+Switched to context "kind-r3-hami".
+$ kubectl label node r3-hami-worker repro.dev/role=device-plugin --overwrite
+node/r3-hami-worker labeled
+$ kubectl label node r3-hami-worker2 repro.dev/role=dra --overwrite
+node/r3-hami-worker2 labeled
+$ kubectl label node r3-hami-worker repro.dev/device-plugin=true --overwrite
+node/r3-hami-worker labeled
+$ kubectl apply -f -
+daemonset.apps/sample-device-plugin created
+$ kubectl -n kube-system rollout status ds/sample-device-plugin --timeout=180s
+Waiting for daemon set "sample-device-plugin" rollout to finish: 0 of 1 updated pods are available...
+daemon set "sample-device-plugin" successfully rolled out
+waiting (<=120s): r3-hami-worker publishes example.com/resource
+$ helm upgrade --install dra-example-driver oci://registry.k8s.io/dra-example-driver/charts/dra-example-driver --version 0.5.0 --namespace dra-example-driver --create-namespace --set kubeletPlugin.numDevices=4 --set-string kubeletPlugin.nodeSelector.repro\.dev/role=dra --wait --timeout 300s
+Release "dra-example-driver" does not exist. Installing it now.
+Pulled: registry.k8s.io/dra-example-driver/charts/dra-example-driver:0.5.0
+Digest: sha256:5f91e55ba97d985b12567c5cba90b15da8f23f507ac11f2ae20f75cd90d7f417
+NAME: dra-example-driver
+LAST DEPLOYED: Sun Dec 20 17:34:01 2026
+NAMESPACE: dra-example-driver
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+waiting (<=120s): ResourceSlice for r3-hami-worker2
+$ kubectl get resourceslices -o custom-columns=NODE:.spec.nodeName,DRIVER:.spec.driver,DEVICES:.spec.devices[*].name
+NODE              DRIVER            DEVICES
+r3-hami-worker2   gpu.example.com   gpu-0,gpu-1,gpu-2,gpu-3
+$ kubectl get nodes -o custom-columns=NAME:.metadata.name,ROLE:.metadata.labels.repro\.dev/role,EXAMPLE_RESOURCE:.status.allocatable.example\.com/resource,EXAMPLE_GPU:.status.allocatable.example\.com/gpu
+NAME                    ROLE            EXAMPLE_RESOURCE   EXAMPLE_GPU
+r3-hami-control-plane   <none>          <none>             <none>
+r3-hami-worker          device-plugin   2                  <none>
+r3-hami-worker2         dra             <none>             <none>
+$ kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml
+namespace/cert-manager created
+customresourcedefinition.apiextensions.k8s.io/challenges.acme.cert-manager.io created
+customresourcedefinition.apiextensions.k8s.io/orders.acme.cert-manager.io created
+customresourcedefinition.apiextensions.k8s.io/certificaterequests.cert-manager.io created
+customresourcedefinition.apiextensions.k8s.io/certificates.cert-manager.io created
+customresourcedefinition.apiextensions.k8s.io/clusterissuers.cert-manager.io created
+customresourcedefinition.apiextensions.k8s.io/issuers.cert-manager.io created
+serviceaccount/cert-manager-cainjector created
+serviceaccount/cert-manager created
+serviceaccount/cert-manager-webhook created
+clusterrole.rbac.authorization.k8s.io/cert-manager-cainjector created
+clusterrole.rbac.authorization.k8s.io/cert-manager-controller-issuers created
+clusterrole.rbac.authorization.k8s.io/cert-manager-controller-clusterissuers created
+clusterrole.rbac.authorization.k8s.io/cert-manager-controller-certificates created
+clusterrole.rbac.authorization.k8s.io/cert-manager-controller-orders created
+clusterrole.rbac.authorization.k8s.io/cert-manager-controller-challenges created
+clusterrole.rbac.authorization.k8s.io/cert-manager-controller-ingress-shim created
+clusterrole.rbac.authorization.k8s.io/cert-manager-cluster-view created
+clusterrole.rbac.authorization.k8s.io/cert-manager-view created
+clusterrole.rbac.authorization.k8s.io/cert-manager-edit created
+clusterrole.rbac.authorization.k8s.io/cert-manager-controller-approve:cert-manager-io created
+clusterrole.rbac.authorization.k8s.io/cert-manager-controller-certificatesigningrequests created
+clusterrole.rbac.authorization.k8s.io/cert-manager-webhook:subjectaccessreviews created
+clusterrolebinding.rbac.authorization.k8s.io/cert-manager-cainjector created
+clusterrolebinding.rbac.authorization.k8s.io/cert-manager-controller-issuers created
+clusterrolebinding.rbac.authorization.k8s.io/cert-manager-controller-clusterissuers created
+clusterrolebinding.rbac.authorization.k8s.io/cert-manager-controller-certificates created
+clusterrolebinding.rbac.authorization.k8s.io/cert-manager-controller-orders created
+clusterrolebinding.rbac.authorization.k8s.io/cert-manager-controller-challenges created
+clusterrolebinding.rbac.authorization.k8s.io/cert-manager-controller-ingress-shim created
+clusterrolebinding.rbac.authorization.k8s.io/cert-manager-controller-approve:cert-manager-io created
+clusterrolebinding.rbac.authorization.k8s.io/cert-manager-controller-certificatesigningrequests created
+clusterrolebinding.rbac.authorization.k8s.io/cert-manager-webhook:subjectaccessreviews created
+role.rbac.authorization.k8s.io/cert-manager-cainjector:leaderelection created
+role.rbac.authorization.k8s.io/cert-manager:leaderelection created
+role.rbac.authorization.k8s.io/cert-manager-webhook:dynamic-serving created
+rolebinding.rbac.authorization.k8s.io/cert-manager-cainjector:leaderelection created
+rolebinding.rbac.authorization.k8s.io/cert-manager:leaderelection created
+rolebinding.rbac.authorization.k8s.io/cert-manager-webhook:dynamic-serving created
+service/cert-manager-cainjector created
+service/cert-manager created
+service/cert-manager-webhook created
+deployment.apps/cert-manager-cainjector created
+deployment.apps/cert-manager created
+deployment.apps/cert-manager-webhook created
+mutatingwebhookconfiguration.admissionregistration.k8s.io/cert-manager-webhook created
+validatingwebhookconfiguration.admissionregistration.k8s.io/cert-manager-webhook created
+$ kubectl -n cert-manager rollout status deploy/cert-manager-webhook --timeout=300s
+Waiting for deployment "cert-manager-webhook" rollout to finish: 0 of 1 updated replicas are available...
+deployment "cert-manager-webhook" successfully rolled out
+$ helm upgrade --install hami-dra hami-dra --repo https://project-hami.github.io/HAMi-DRA --version 0.2.4 --namespace hami-dra-system --create-namespace --set drivers.nvidia.enabled=false --set drivers.fake.enabled=false --set monitor.enabled=false --wait --timeout 300s
+Release "hami-dra" does not exist. Installing it now.
+NAME: hami-dra
+LAST DEPLOYED: Sun Dec 20 17:34:23 2026
+NAMESPACE: hami-dra-system
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+$ kubectl -n hami-dra-system get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
+NAME               IMAGE
+hami-dra-webhook   ghcr.io/project-hami/hami-dra-webhook:v0.2.4
+$ kubectl apply -f repro/dra-half-migrated/r3-hami-dra-claim-leak/setup.yaml
+namespace/r3 created
+resourcequota/gpus created
+deviceclass.resource.k8s.io/hami-core-gpu.project-hami.io created
+waiting (<=60s): quota status populated
+
+### 22:34:34Z  two device-plugin-style pods without a securityContext (PodSecurity rejects both)
+$ kubectl create -f repro/dra-half-migrated/r3-hami-dra-claim-leak/rejected-pod.yaml
+Error from server (Forbidden): error when creating "repro/dra-half-migrated/r3-hami-dra-claim-leak/rejected-pod.yaml": pods "gpu-9ck6x" is forbidden: violates PodSecurity "restricted:latest": allowPrivilegeEscalation != false (container "workload" must set securityContext.allowPrivilegeEscalation=false), unrestricted capabilities (container "workload" must set securityContext.capabilities.drop=["ALL"]), runAsNonRoot != true (pod or container "workload" must set securityContext.runAsNonRoot=true), seccompProfile (pod or container "workload" must set securityContext.seccompProfile.type to "RuntimeDefault" or "Localhost")
+$ kubectl create -f repro/dra-half-migrated/r3-hami-dra-claim-leak/rejected-pod.yaml
+Error from server (Forbidden): error when creating "repro/dra-half-migrated/r3-hami-dra-claim-leak/rejected-pod.yaml": pods "gpu-hqdz5" is forbidden: violates PodSecurity "restricted:latest": allowPrivilegeEscalation != false (container "workload" must set securityContext.allowPrivilegeEscalation=false), unrestricted capabilities (container "workload" must set securityContext.capabilities.drop=["ALL"]), runAsNonRoot != true (pod or container "workload" must set securityContext.runAsNonRoot=true), seccompProfile (pod or container "workload" must set securityContext.seccompProfile.type to "RuntimeDefault" or "Localhost")
+$ kubectl -n r3 get pods -o wide
+No resources found in r3 namespace.
+$ kubectl -n r3 get resourceclaims -o custom-columns=NAME:.metadata.name,RESERVED_FOR:.status.reservedFor[*].name,ALLOCATED:.status.allocation.devices.results[*].device
+NAME                       RESERVED_FOR   ALLOCATED
+r3-q4xxd-workload-nvidia   <none>         <none>
+r3-qrlhj-workload-nvidia   <none>         <none>
+$ kubectl -n r3 get resourcequota gpus -o jsonpath=used={.status.used}{"  hard="}{.status.hard}{"\n"}
+used={"hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices":"2"}  hard={"hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices":"2"}
+claims left by 2 rejected pods: 2, quota used: 2 of 2
+
+### 22:34:37Z  a compliant pod asking for one GPU
+$ kubectl create -f repro/dra-half-migrated/r3-hami-dra-claim-leak/compliant-pod.yaml
+Error from server: error when creating "repro/dra-half-migrated/r3-hami-dra-claim-leak/compliant-pod.yaml": admission webhook "mutate.hami.io" denied the request: failed to create ResourceClaim r3/r3-mwdsc-workload-nvidia: resourceclaims.resource.k8s.io "r3-mwdsc-workload-nvidia" is forbidden: exceeded quota: gpus, requested: hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices=1, used: hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices=2, limited: hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices=2
+$ kubectl -n r3 get pods -o wide
+No resources found in r3 namespace.
+$ kubectl -n r3 get resourceclaims -o custom-columns=NAME:.metadata.name,RESERVED_FOR:.status.reservedFor[*].name,ALLOCATED:.status.allocation.devices.results[*].device
+NAME                       RESERVED_FOR   ALLOCATED
+r3-q4xxd-workload-nvidia   <none>         <none>
+r3-qrlhj-workload-nvidia   <none>         <none>
+$ kubectl -n r3 get resourcequota gpus -o jsonpath=used={.status.used}{"  hard="}{.status.hard}{"\n"}
+used={"hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices":"2"}  hard={"hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices":"2"}
+
+### 22:34:39Z  phase workaround: sweep unreferenced claims older than 15s
+$ repro/dra-half-migrated/r3-hami-dra-claim-leak/sweep-orphan-claims.sh -n r3 --grace 15 --name-suffix -nvidia
+deleting resourceclaim/r3-q4xxd-workload-nvidia (age 25s, unreferenced)
+deleting resourceclaim/r3-qrlhj-workload-nvidia (age 24s, unreferenced)
+orphaned claims swept in r3: 2
+waiting (<=60s): quota used drops to 0
+$ kubectl -n r3 get pods -o wide
+No resources found in r3 namespace.
+$ kubectl -n r3 get resourceclaims -o custom-columns=NAME:.metadata.name,RESERVED_FOR:.status.reservedFor[*].name,ALLOCATED:.status.allocation.devices.results[*].device
+NAME   RESERVED_FOR   ALLOCATED
+$ kubectl -n r3 get resourcequota gpus -o jsonpath=used={.status.used}{"  hard="}{.status.hard}{"\n"}
+used={"hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices":"0"}  hard={"hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices":"2"}
+$ kubectl create -f repro/dra-half-migrated/r3-hami-dra-claim-leak/compliant-pod.yaml
+pod/compliant-c4s8m created
+$ kubectl -n r3 get pods -o wide
+NAME              READY   STATUS    RESTARTS   AGE   IP       NODE     NOMINATED NODE   READINESS GATES
+compliant-c4s8m   0/1     Pending   0          1s    <none>   <none>   <none>           <none>
+$ kubectl -n r3 get resourceclaims -o custom-columns=NAME:.metadata.name,RESERVED_FOR:.status.reservedFor[*].name,ALLOCATED:.status.allocation.devices.results[*].device
+NAME                       RESERVED_FOR   ALLOCATED
+r3-vhgxs-workload-nvidia   <none>         <none>
+$ kubectl -n r3 get resourcequota gpus -o jsonpath=used={.status.used}{"  hard="}{.status.hard}{"\n"}
+used={"hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices":"1"}  hard={"hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices":"2"}
+
+### 22:35:04Z  second sweep: the admitted pod's claim is referenced and must survive
+$ repro/dra-half-migrated/r3-hami-dra-claim-leak/sweep-orphan-claims.sh -n r3 --grace 15 --name-suffix -nvidia
+orphaned claims swept in r3: 0
+$ kubectl -n r3 get pods -o wide
+NAME              READY   STATUS    RESTARTS   AGE   IP       NODE     NOMINATED NODE   READINESS GATES
+compliant-c4s8m   0/1     Pending   0          23s   <none>   <none>   <none>           <none>
+$ kubectl -n r3 get resourceclaims -o custom-columns=NAME:.metadata.name,RESERVED_FOR:.status.reservedFor[*].name,ALLOCATED:.status.allocation.devices.results[*].device
+NAME                       RESERVED_FOR   ALLOCATED
+r3-vhgxs-workload-nvidia   <none>         <none>
+$ kubectl -n r3 get resourcequota gpus -o jsonpath=used={.status.used}{"  hard="}{.status.hard}{"\n"}
+used={"hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices":"1"}  hard={"hami-core-gpu.project-hami.io.deviceclass.resource.k8s.io/devices":"2"}
+
+### 22:35:25Z  results
+VERDICT R3 unfixed chart 0.2.4: REPRODUCED without a GPU, 2 rejected pods left 2 claims, quota used 2 of 2, compliant pod refused
+VERDICT R3 workaround on chart 0.2.4 (sweep-orphan-claims.sh): HOLDS, leaked claims removed, compliant pod admitted, its claim kept by a second sweep
+$ kind delete cluster --name r3-hami
+Deleting cluster "r3-hami" ...
+Deleted nodes: ["r3-hami-worker" "r3-hami-control-plane" "r3-hami-worker2"]

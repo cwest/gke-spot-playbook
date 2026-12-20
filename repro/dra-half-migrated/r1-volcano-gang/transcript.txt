@@ -1,0 +1,437 @@
+
+### 22:14:50Z  recorded 2026-12-20T22:14:50Z on Darwin arm64
+kind v0.33.0 | kubectl client v1.37.4 | helm v4.3.3+gcd79a89 | docker server 29.5.2
+pinned: kindest/node kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 | dra-example-driver chart 0.5.0 | volcano 1.16.0 (unfixed) / 1.16.1 (fixed)
+
+### 22:14:51Z  phase unfixed: Volcano v1.16.0, gang pod cpu request 'none'
+$ kind create cluster --name r1-volcano --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --config repro/dra-half-migrated/lib/kind-config.yaml --wait 120s
+Creating cluster "r1-volcano" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦 📦 📦   ...
+ ✓ Preparing nodes 📦 📦 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+ • Joining worker nodes 🚜  ...
+ ✓ Joining worker nodes 🚜
+ • Waiting ≤ 2m0s for control-plane = Ready ⏳  ...
+ ✓ Waiting ≤ 2m0s for control-plane = Ready ⏳
+ • Ready after 10s 💚
+Set kubectl context to "kind-r1-volcano"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-r1-volcano
+
+Have a nice day! 👋
+$ kubectl config use-context kind-r1-volcano
+Switched to context "kind-r1-volcano".
+$ kubectl label node r1-volcano-worker repro.dev/role=device-plugin --overwrite
+node/r1-volcano-worker labeled
+$ kubectl label node r1-volcano-worker2 repro.dev/role=dra --overwrite
+node/r1-volcano-worker2 labeled
+$ kubectl label node r1-volcano-worker repro.dev/device-plugin=true --overwrite
+node/r1-volcano-worker labeled
+$ kubectl apply -f -
+daemonset.apps/sample-device-plugin created
+$ kubectl -n kube-system rollout status ds/sample-device-plugin --timeout=180s
+Waiting for daemon set "sample-device-plugin" rollout to finish: 0 of 1 updated pods are available...
+daemon set "sample-device-plugin" successfully rolled out
+waiting (<=120s): r1-volcano-worker publishes example.com/resource
+$ helm upgrade --install dra-example-driver oci://registry.k8s.io/dra-example-driver/charts/dra-example-driver --version 0.5.0 --namespace dra-example-driver --create-namespace --set kubeletPlugin.numDevices=4 --set-string kubeletPlugin.nodeSelector.repro\.dev/role=dra --wait --timeout 300s
+Release "dra-example-driver" does not exist. Installing it now.
+Pulled: registry.k8s.io/dra-example-driver/charts/dra-example-driver:0.5.0
+Digest: sha256:5f91e55ba97d985b12567c5cba90b15da8f23f507ac11f2ae20f75cd90d7f417
+NAME: dra-example-driver
+LAST DEPLOYED: Sun Dec 20 17:15:34 2026
+NAMESPACE: dra-example-driver
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+waiting (<=120s): ResourceSlice for r1-volcano-worker2
+$ kubectl get resourceslices -o custom-columns=NODE:.spec.nodeName,DRIVER:.spec.driver,DEVICES:.spec.devices[*].name
+NODE                 DRIVER            DEVICES
+r1-volcano-worker2   gpu.example.com   gpu-0,gpu-1,gpu-2,gpu-3
+$ helm upgrade --install volcano volcano --repo https://volcano-sh.github.io/helm-charts --version 1.16.0 --namespace volcano-system --create-namespace --set basic.image_tag_version=v1.16.0 --set basic.image_pull_policy=IfNotPresent --set-file custom.scheduler_config_override=repro/dra-half-migrated/r1-volcano-gang/volcano-scheduler.conf --wait --timeout 300s
+Release "volcano" does not exist. Installing it now.
+NAME: volcano
+LAST DEPLOYED: Sun Dec 20 17:15:42 2026
+NAMESPACE: volcano-system
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+Thank you for installing volcano.
+
+Your release is named volcano.
+
+For more information on volcano, visit:
+https://volcano.sh/
+$ kubectl -n volcano-system get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
+NAME                  IMAGE
+volcano-admission     docker.io/volcanosh/vc-webhook-manager:v1.16.0
+volcano-controllers   docker.io/volcanosh/vc-controller-manager:v1.16.0
+volcano-scheduler     docker.io/volcanosh/vc-scheduler:v1.16.0
+waiting (<=120s): default Queue is Open
+$ kubectl get nodes -o custom-columns=NAME:.metadata.name,ROLE:.metadata.labels.repro\.dev/role,EXAMPLE_RESOURCE:.status.allocatable.example\.com/resource,EXAMPLE_GPU:.status.allocatable.example\.com/gpu
+NAME                       ROLE            EXAMPLE_RESOURCE   EXAMPLE_GPU
+r1-volcano-control-plane   <none>          <none>             <none>
+r1-volcano-worker          device-plugin   2                  <none>
+r1-volcano-worker2         dra             <none>             <none>
+
+### 22:15:53Z  six-pod gang, four GPUs
+$ kubectl delete ns r1 --ignore-not-found --wait=true
+$ kubectl create ns r1
+namespace/r1 created
+$ kubectl apply -f -
+podgroup.scheduling.volcano.sh/gang created
+resourceclaimtemplate.resource.k8s.io/one-gpu created
+$ kubectl apply -f -
+pod/member-1 created
+pod/member-2 created
+pod/member-3 created
+pod/member-4 created
+pod/member-5 created
+pod/member-6 created
+settling 60s so every scheduling cycle has run
+$ kubectl -n r1 get pods -o wide
+NAME       READY   STATUS    RESTARTS   AGE   IP           NODE                 NOMINATED NODE   READINESS GATES
+member-1   1/1     Running   0          61s   10.244.3.4   r1-volcano-worker2   <none>           <none>
+member-2   1/1     Running   0          61s   10.244.3.6   r1-volcano-worker2   <none>           <none>
+member-3   1/1     Running   0          61s   10.244.3.7   r1-volcano-worker2   <none>           <none>
+member-4   1/1     Running   0          61s   10.244.3.5   r1-volcano-worker2   <none>           <none>
+member-5   0/1     Pending   0          60s   <none>       <none>               <none>           <none>
+member-6   0/1     Pending   0          60s   <none>       <none>               <none>           <none>
+$ kubectl -n r1 get podgroup gang -o custom-columns=NAME:.metadata.name,MIN:.spec.minMember,PHASE:.status.phase,RUNNING:.status.running
+NAME   MIN   PHASE     RUNNING
+gang   6     Inqueue   4
+$ kubectl -n r1 get resourceclaims -o custom-columns=NAME:.metadata.name,ALLOCATED:.status.allocation.devices.results[*].device
+NAME                 ALLOCATED
+member-1-gpu-nxs9f   gpu-3
+member-2-gpu-pgbgj   gpu-2
+member-3-gpu-rcsj7   gpu-0
+member-4-gpu-2kq9q   gpu-1
+member-5-gpu-gtxb8   <none>
+member-6-gpu-gz896   <none>
+bound: 4 of 6
+$ kind delete cluster --name r1-volcano
+Deleting cluster "r1-volcano" ...
+Deleted nodes: ["r1-volcano-worker" "r1-volcano-worker2" "r1-volcano-control-plane"]
+
+### 22:16:56Z  phase fixed: Volcano v1.16.1, gang pod cpu request 'none'
+$ kind create cluster --name r1-volcano --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --config repro/dra-half-migrated/lib/kind-config.yaml --wait 120s
+Creating cluster "r1-volcano" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦 📦 📦   ...
+ ✓ Preparing nodes 📦 📦 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+ • Joining worker nodes 🚜  ...
+ ✓ Joining worker nodes 🚜
+ • Waiting ≤ 2m0s for control-plane = Ready ⏳  ...
+ ✓ Waiting ≤ 2m0s for control-plane = Ready ⏳
+ • Ready after 9s 💚
+Set kubectl context to "kind-r1-volcano"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-r1-volcano
+
+Not sure what to do next? 😅  Check out https://kind.sigs.k8s.io/docs/user/quick-start/
+$ kubectl config use-context kind-r1-volcano
+Switched to context "kind-r1-volcano".
+$ kubectl label node r1-volcano-worker repro.dev/role=device-plugin --overwrite
+node/r1-volcano-worker labeled
+$ kubectl label node r1-volcano-worker2 repro.dev/role=dra --overwrite
+node/r1-volcano-worker2 labeled
+$ kubectl label node r1-volcano-worker repro.dev/device-plugin=true --overwrite
+node/r1-volcano-worker labeled
+$ kubectl apply -f -
+daemonset.apps/sample-device-plugin created
+$ kubectl -n kube-system rollout status ds/sample-device-plugin --timeout=180s
+Waiting for daemon set "sample-device-plugin" rollout to finish: 0 of 1 updated pods are available...
+daemon set "sample-device-plugin" successfully rolled out
+waiting (<=120s): r1-volcano-worker publishes example.com/resource
+$ helm upgrade --install dra-example-driver oci://registry.k8s.io/dra-example-driver/charts/dra-example-driver --version 0.5.0 --namespace dra-example-driver --create-namespace --set kubeletPlugin.numDevices=4 --set-string kubeletPlugin.nodeSelector.repro\.dev/role=dra --wait --timeout 300s
+Release "dra-example-driver" does not exist. Installing it now.
+Pulled: registry.k8s.io/dra-example-driver/charts/dra-example-driver:0.5.0
+Digest: sha256:5f91e55ba97d985b12567c5cba90b15da8f23f507ac11f2ae20f75cd90d7f417
+NAME: dra-example-driver
+LAST DEPLOYED: Sun Dec 20 17:17:41 2026
+NAMESPACE: dra-example-driver
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+waiting (<=120s): ResourceSlice for r1-volcano-worker2
+$ kubectl get resourceslices -o custom-columns=NODE:.spec.nodeName,DRIVER:.spec.driver,DEVICES:.spec.devices[*].name
+NODE                 DRIVER            DEVICES
+r1-volcano-worker2   gpu.example.com   gpu-0,gpu-1,gpu-2,gpu-3
+$ helm upgrade --install volcano volcano --repo https://volcano-sh.github.io/helm-charts --version 1.16.1 --namespace volcano-system --create-namespace --set basic.image_tag_version=v1.16.1 --set basic.image_pull_policy=IfNotPresent --set-file custom.scheduler_config_override=repro/dra-half-migrated/r1-volcano-gang/volcano-scheduler.conf --wait --timeout 300s
+Release "volcano" does not exist. Installing it now.
+NAME: volcano
+LAST DEPLOYED: Sun Dec 20 17:17:47 2026
+NAMESPACE: volcano-system
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+Thank you for installing volcano.
+
+Your release is named volcano.
+
+For more information on volcano, visit:
+https://volcano.sh/
+$ kubectl -n volcano-system get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
+NAME                  IMAGE
+volcano-admission     docker.io/volcanosh/vc-webhook-manager:v1.16.1
+volcano-controllers   docker.io/volcanosh/vc-controller-manager:v1.16.1
+volcano-scheduler     docker.io/volcanosh/vc-scheduler:v1.16.1
+waiting (<=120s): default Queue is Open
+$ kubectl get nodes -o custom-columns=NAME:.metadata.name,ROLE:.metadata.labels.repro\.dev/role,EXAMPLE_RESOURCE:.status.allocatable.example\.com/resource,EXAMPLE_GPU:.status.allocatable.example\.com/gpu
+NAME                       ROLE            EXAMPLE_RESOURCE   EXAMPLE_GPU
+r1-volcano-control-plane   <none>          <none>             <none>
+r1-volcano-worker          device-plugin   2                  <none>
+r1-volcano-worker2         dra             <none>             <none>
+
+### 22:18:00Z  six-pod gang, four GPUs
+$ kubectl delete ns r1 --ignore-not-found --wait=true
+$ kubectl create ns r1
+namespace/r1 created
+$ kubectl apply -f -
+podgroup.scheduling.volcano.sh/gang created
+resourceclaimtemplate.resource.k8s.io/one-gpu created
+$ kubectl apply -f -
+pod/member-1 created
+pod/member-2 created
+pod/member-3 created
+pod/member-4 created
+pod/member-5 created
+pod/member-6 created
+settling 60s so every scheduling cycle has run
+$ kubectl -n r1 get pods -o wide
+NAME       READY   STATUS    RESTARTS   AGE   IP       NODE     NOMINATED NODE   READINESS GATES
+member-1   0/1     Pending   0          61s   <none>   <none>   <none>           <none>
+member-2   0/1     Pending   0          61s   <none>   <none>   <none>           <none>
+member-3   0/1     Pending   0          61s   <none>   <none>   <none>           <none>
+member-4   0/1     Pending   0          61s   <none>   <none>   <none>           <none>
+member-5   0/1     Pending   0          61s   <none>   <none>   <none>           <none>
+member-6   0/1     Pending   0          61s   <none>   <none>   <none>           <none>
+$ kubectl -n r1 get podgroup gang -o custom-columns=NAME:.metadata.name,MIN:.spec.minMember,PHASE:.status.phase,RUNNING:.status.running
+NAME   MIN   PHASE     RUNNING
+gang   6     Inqueue   <none>
+$ kubectl -n r1 get resourceclaims -o custom-columns=NAME:.metadata.name,ALLOCATED:.status.allocation.devices.results[*].device
+NAME                 ALLOCATED
+member-1-gpu-tlljw   <none>
+member-2-gpu-kbxq5   <none>
+member-3-gpu-nvfhd   <none>
+member-4-gpu-wshld   <none>
+member-5-gpu-vzvgj   <none>
+member-6-gpu-rz9fm   <none>
+bound: 0 of 6
+
+### 22:19:01Z  control: four-pod gang, four GPUs (should bind all four)
+$ kubectl delete ns r1 --ignore-not-found --wait=true
+namespace "r1" deleted
+$ kubectl create ns r1
+namespace/r1 created
+$ kubectl apply -f -
+podgroup.scheduling.volcano.sh/gang created
+resourceclaimtemplate.resource.k8s.io/one-gpu created
+$ kubectl apply -f -
+pod/member-1 created
+pod/member-2 created
+pod/member-3 created
+pod/member-4 created
+settling 60s so every scheduling cycle has run
+$ kubectl -n r1 get pods -o wide
+NAME       READY   STATUS    RESTARTS   AGE   IP           NODE                 NOMINATED NODE   READINESS GATES
+member-1   1/1     Running   0          60s   10.244.2.7   r1-volcano-worker2   <none>           <none>
+member-2   1/1     Running   0          60s   10.244.2.6   r1-volcano-worker2   <none>           <none>
+member-3   1/1     Running   0          60s   10.244.2.4   r1-volcano-worker2   <none>           <none>
+member-4   1/1     Running   0          60s   10.244.2.5   r1-volcano-worker2   <none>           <none>
+$ kubectl -n r1 get podgroup gang -o custom-columns=NAME:.metadata.name,MIN:.spec.minMember,PHASE:.status.phase,RUNNING:.status.running
+NAME   MIN   PHASE     RUNNING
+gang   4     Running   4
+$ kubectl -n r1 get resourceclaims -o custom-columns=NAME:.metadata.name,ALLOCATED:.status.allocation.devices.results[*].device
+NAME                 ALLOCATED
+member-1-gpu-9vmdq   gpu-2
+member-2-gpu-nvrtt   gpu-3
+member-3-gpu-bjxlk   gpu-1
+member-4-gpu-d95z2   gpu-0
+bound: 4 of 4
+$ kind delete cluster --name r1-volcano
+Deleting cluster "r1-volcano" ...
+Deleted nodes: ["r1-volcano-worker2" "r1-volcano-worker" "r1-volcano-control-plane"]
+
+### 22:20:08Z  phase workaround: Volcano v1.16.0, gang pod cpu request '10m'
+$ kind create cluster --name r1-volcano --image kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5 --config repro/dra-half-migrated/lib/kind-config.yaml --wait 120s
+Creating cluster "r1-volcano" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦 📦 📦   ...
+ ✓ Preparing nodes 📦 📦 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+ • Joining worker nodes 🚜  ...
+ ✓ Joining worker nodes 🚜
+ • Waiting ≤ 2m0s for control-plane = Ready ⏳  ...
+ ✓ Waiting ≤ 2m0s for control-plane = Ready ⏳
+ • Ready after 9s 💚
+Set kubectl context to "kind-r1-volcano"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-r1-volcano
+
+Not sure what to do next? 😅  Check out https://kind.sigs.k8s.io/docs/user/quick-start/
+$ kubectl config use-context kind-r1-volcano
+Switched to context "kind-r1-volcano".
+$ kubectl label node r1-volcano-worker repro.dev/role=device-plugin --overwrite
+node/r1-volcano-worker labeled
+$ kubectl label node r1-volcano-worker2 repro.dev/role=dra --overwrite
+node/r1-volcano-worker2 labeled
+$ kubectl label node r1-volcano-worker repro.dev/device-plugin=true --overwrite
+node/r1-volcano-worker labeled
+$ kubectl apply -f -
+daemonset.apps/sample-device-plugin created
+$ kubectl -n kube-system rollout status ds/sample-device-plugin --timeout=180s
+Waiting for daemon set "sample-device-plugin" rollout to finish: 0 of 1 updated pods are available...
+daemon set "sample-device-plugin" successfully rolled out
+waiting (<=120s): r1-volcano-worker publishes example.com/resource
+$ helm upgrade --install dra-example-driver oci://registry.k8s.io/dra-example-driver/charts/dra-example-driver --version 0.5.0 --namespace dra-example-driver --create-namespace --set kubeletPlugin.numDevices=4 --set-string kubeletPlugin.nodeSelector.repro\.dev/role=dra --wait --timeout 300s
+Release "dra-example-driver" does not exist. Installing it now.
+Pulled: registry.k8s.io/dra-example-driver/charts/dra-example-driver:0.5.0
+Digest: sha256:5f91e55ba97d985b12567c5cba90b15da8f23f507ac11f2ae20f75cd90d7f417
+NAME: dra-example-driver
+LAST DEPLOYED: Sun Dec 20 17:20:52 2026
+NAMESPACE: dra-example-driver
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+waiting (<=120s): ResourceSlice for r1-volcano-worker2
+$ kubectl get resourceslices -o custom-columns=NODE:.spec.nodeName,DRIVER:.spec.driver,DEVICES:.spec.devices[*].name
+NODE                 DRIVER            DEVICES
+r1-volcano-worker2   gpu.example.com   gpu-0,gpu-1,gpu-2,gpu-3
+$ helm upgrade --install volcano volcano --repo https://volcano-sh.github.io/helm-charts --version 1.16.0 --namespace volcano-system --create-namespace --set basic.image_tag_version=v1.16.0 --set basic.image_pull_policy=IfNotPresent --set-file custom.scheduler_config_override=repro/dra-half-migrated/r1-volcano-gang/volcano-scheduler.conf --wait --timeout 300s
+Release "volcano" does not exist. Installing it now.
+NAME: volcano
+LAST DEPLOYED: Sun Dec 20 17:21:01 2026
+NAMESPACE: volcano-system
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+Thank you for installing volcano.
+
+Your release is named volcano.
+
+For more information on volcano, visit:
+https://volcano.sh/
+$ kubectl -n volcano-system get deploy -o custom-columns=NAME:.metadata.name,IMAGE:.spec.template.spec.containers[0].image
+NAME                  IMAGE
+volcano-admission     docker.io/volcanosh/vc-webhook-manager:v1.16.0
+volcano-controllers   docker.io/volcanosh/vc-controller-manager:v1.16.0
+volcano-scheduler     docker.io/volcanosh/vc-scheduler:v1.16.0
+waiting (<=120s): default Queue is Open
+$ kubectl get nodes -o custom-columns=NAME:.metadata.name,ROLE:.metadata.labels.repro\.dev/role,EXAMPLE_RESOURCE:.status.allocatable.example\.com/resource,EXAMPLE_GPU:.status.allocatable.example\.com/gpu
+NAME                       ROLE            EXAMPLE_RESOURCE   EXAMPLE_GPU
+r1-volcano-control-plane   <none>          <none>             <none>
+r1-volcano-worker          device-plugin   2                  <none>
+r1-volcano-worker2         dra             <none>             <none>
+
+### 22:21:11Z  six-pod gang, four GPUs
+$ kubectl delete ns r1 --ignore-not-found --wait=true
+$ kubectl create ns r1
+namespace/r1 created
+$ kubectl apply -f -
+podgroup.scheduling.volcano.sh/gang created
+resourceclaimtemplate.resource.k8s.io/one-gpu created
+$ kubectl apply -f -
+pod/member-1 created
+pod/member-2 created
+pod/member-3 created
+pod/member-4 created
+pod/member-5 created
+pod/member-6 created
+settling 60s so every scheduling cycle has run
+$ kubectl -n r1 get pods -o wide
+NAME       READY   STATUS    RESTARTS   AGE   IP       NODE     NOMINATED NODE   READINESS GATES
+member-1   0/1     Pending   0          60s   <none>   <none>   <none>           <none>
+member-2   0/1     Pending   0          60s   <none>   <none>   <none>           <none>
+member-3   0/1     Pending   0          60s   <none>   <none>   <none>           <none>
+member-4   0/1     Pending   0          60s   <none>   <none>   <none>           <none>
+member-5   0/1     Pending   0          60s   <none>   <none>   <none>           <none>
+member-6   0/1     Pending   0          60s   <none>   <none>   <none>           <none>
+$ kubectl -n r1 get podgroup gang -o custom-columns=NAME:.metadata.name,MIN:.spec.minMember,PHASE:.status.phase,RUNNING:.status.running
+NAME   MIN   PHASE     RUNNING
+gang   6     Inqueue   <none>
+$ kubectl -n r1 get resourceclaims -o custom-columns=NAME:.metadata.name,ALLOCATED:.status.allocation.devices.results[*].device
+NAME                 ALLOCATED
+member-1-gpu-8d4ll   <none>
+member-2-gpu-2q8ll   <none>
+member-3-gpu-bzkfz   <none>
+member-4-gpu-kv6sq   <none>
+member-5-gpu-p2dqf   <none>
+member-6-gpu-t95k2   <none>
+bound: 0 of 6
+
+### 22:22:12Z  control: four-pod gang, four GPUs (should bind all four)
+$ kubectl delete ns r1 --ignore-not-found --wait=true
+namespace "r1" deleted
+$ kubectl create ns r1
+namespace/r1 created
+$ kubectl apply -f -
+podgroup.scheduling.volcano.sh/gang created
+resourceclaimtemplate.resource.k8s.io/one-gpu created
+$ kubectl apply -f -
+pod/member-1 created
+pod/member-2 created
+pod/member-3 created
+pod/member-4 created
+settling 60s so every scheduling cycle has run
+$ kubectl -n r1 get pods -o wide
+NAME       READY   STATUS    RESTARTS   AGE   IP           NODE                 NOMINATED NODE   READINESS GATES
+member-1   1/1     Running   0          61s   10.244.2.5   r1-volcano-worker2   <none>           <none>
+member-2   1/1     Running   0          61s   10.244.2.4   r1-volcano-worker2   <none>           <none>
+member-3   1/1     Running   0          61s   10.244.2.6   r1-volcano-worker2   <none>           <none>
+member-4   1/1     Running   0          61s   10.244.2.7   r1-volcano-worker2   <none>           <none>
+$ kubectl -n r1 get podgroup gang -o custom-columns=NAME:.metadata.name,MIN:.spec.minMember,PHASE:.status.phase,RUNNING:.status.running
+NAME   MIN   PHASE     RUNNING
+gang   4     Running   4
+$ kubectl -n r1 get resourceclaims -o custom-columns=NAME:.metadata.name,ALLOCATED:.status.allocation.devices.results[*].device
+NAME                 ALLOCATED
+member-1-gpu-7s8n4   gpu-3
+member-2-gpu-rv6gr   gpu-0
+member-3-gpu-h2xk2   gpu-2
+member-4-gpu-c778w   gpu-1
+bound: 4 of 4
+$ kind delete cluster --name r1-volcano
+Deleting cluster "r1-volcano" ...
+Deleted nodes: ["r1-volcano-control-plane" "r1-volcano-worker2" "r1-volcano-worker"]
+
+### 22:23:20Z  results
+VERDICT R1 unfixed v1.16.0: REPRODUCED, 4 of 6 gang pods bound on 4 GPUs
+VERDICT R1 fixed v1.16.1: GONE, 0 of 6 bound; control gang 4 of 4 bound
+VERDICT R1 workaround on v1.16.0 (cpu: 10m on each pod): HOLDS, 0 of 6 bound; control gang 4 of 4 bound

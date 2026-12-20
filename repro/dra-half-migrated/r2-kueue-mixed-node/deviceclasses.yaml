@@ -1,0 +1,18 @@
+# R2 device classes. Both map a classic extended resource name to DRA
+# (KEP-5004 extendedResourceName), the setup in kubernetes-sigs/kueue#19728:
+#   example.com/gpu       -> gpu.example.com, served by dra-example-driver.
+#                            The chart creates this class; its
+#                            extendedResourceName is set at helm install.
+#   example.com/resource  -> nic.example.com, a driver that publishes nothing
+#                            here. On the mixed node the sample device plugin
+#                            serves example.com/resource from allocatable, so
+#                            kube-scheduler never asks DRA for it.
+apiVersion: resource.k8s.io/v1
+kind: DeviceClass
+metadata:
+  name: nic.example.com
+spec:
+  extendedResourceName: example.com/resource
+  selectors:
+  - cel:
+      expression: device.driver == "nic.example.com"

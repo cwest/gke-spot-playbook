@@ -1,0 +1,30 @@
+# R2 workload: one pod that asks for a GPU and a "NIC" the classic way.
+# On the mixed node the GPU comes from DRA and the NIC from the device plugin.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mixed
+  namespace: r2
+  labels:
+    kueue.x-k8s.io/queue-name: lq
+spec:
+  suspend: true
+  backoffLimit: 0
+  template:
+    metadata:
+      annotations:
+        kueue.x-k8s.io/podset-required-topology: kubernetes.io/hostname
+    spec:
+      restartPolicy: Never
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: pause
+        image: registry.k8s.io/pause:3.10
+        resources:
+          requests:
+            cpu: 10m
+            example.com/gpu: "1"
+            example.com/resource: "1"
+          limits:
+            example.com/gpu: "1"
+            example.com/resource: "1"
