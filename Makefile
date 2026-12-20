@@ -34,7 +34,7 @@ test-go:
 	if [ -f workloads/05-agents/agent/go.mod ]; then cd workloads/05-agents/agent && go test ./...; fi
 
 test-python:
-	@for w in workloads/02-embeddings/worker workloads/03-finetune/trainer; do \
+	@for w in workloads/02-embeddings/worker workloads/03-finetune/trainer demo/act6/fanout; do \
 		if [ -f $$w/requirements-test.txt ]; then \
 			(cd $$w && { [ -d .venv ] || python3 -m venv .venv; } && \
 			./.venv/bin/pip install -q -r requirements-test.txt && \
@@ -47,6 +47,7 @@ test-shell:
 	./infra/tests/test_region_portability.sh
 	./infra/tests/test_migrate_region.sh
 	./infra/tests/test_reconciler_manifests.sh
+	./infra/tests/test_serving_nodepool.sh
 
 test-manifests:
 	if [ -d workloads/01-queue/manifests ]; then \
@@ -67,3 +68,9 @@ test-manifests:
 	      -e 's|IMAGE_PLACEHOLDER|img:v1|g' \
 	      infra/reconciler/*.yaml \
 	  | kubeconform -strict -ignore-missing-schemas -summary -; fi
+	if [ -d demo/act6/fanout/manifests ]; then \
+	  for f in demo/act6/fanout/manifests/*.yaml; do \
+	    sed -e 's|IMAGE_PLACEHOLDER|img:v1|g' -e 's|SNAP_BUCKET_PLACEHOLDER|b|g' \
+	        -e 's|TARGET_POD_PLACEHOLDER|p|g' "$$f" \
+	    | kubeconform -strict -ignore-missing-schemas -summary - || exit 1; \
+	  done; fi

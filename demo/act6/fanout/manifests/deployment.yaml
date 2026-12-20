@@ -1,0 +1,107 @@
+# Act 6 Beat 6 (fan-out): one warm vLLM snapshot restored into N replicas.
+#
+# Same serving shape as workloads/06-serve (Qwen2.5-3B on one spot L4 under
+# gVisor), with three changes for the fan-out measurement:
+#   - the image is a pinned, flattened copy in Artifact Registry so Image
+#     streaming can serve it (the Docker Hub v0.27.1 manifest repeats a layer,
+#     which makes it ineligible; see Beat 6 in demo/act6/runbook.md)
+#   - OpenTelemetry tracing is on, exporting to the in-namespace collector, so
+#     every clone's trace IDs can be compared
+#   - no Service fronts the Pods: the prober talks to each Pod IP directly so
+#     each clone's first 200 is timed on its own
+#
+# IMAGE_PLACEHOLDER is substituted at apply time (see the runbook).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  namespace: act6-fanout
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vllm-fanout
+  template:
+    metadata:
+      labels:
+        app: vllm-fanout
+    spec:
+      serviceAccountName: vllm-fanout
+      enableServiceLinks: false
+      runtimeClassName: gvisor
+      # Spread clones across nodes: one L4 per Pod already forces this, the
+      # constraint makes the intent explicit for the 0->N fan-out.
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app: vllm-fanout
+      nodeSelector:
+        cloud.google.com/gke-nodepool: l4-gvisor-spot
+      tolerations:
+      - key: cloud.google.com/gke-spot
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+      containers:
+      - name: vllm
+        image: IMAGE_PLACEHOLDER
+        # A restored process only sees "restore" in /proc/gvisor/checkpoint if
+        # it opened the file before the snapshot; a fresh open waits for the
+        # next checkpoint. So a small watcher opens it at start, blocks across
+        # the snapshot, and logs what each clone wakes up to (and when) in
+        # /tmp/gvisor-checkpoint.log. exec keeps vLLM as pid 1, so the
+        # pid-1 uptime proof still holds.
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          python3 -u -c '
+          import time
+          try:
+              with open("/proc/gvisor/checkpoint") as f:
+                  r = f.read().strip()
+          except OSError as e:
+              r = "error:%s" % e
+          with open("/tmp/gvisor-checkpoint.log", "a") as o:
+              o.write("%.3f %s\n" % (time.time(), r))
+          ' &
+          exec vllm serve Qwen/Qwen2.5-3B-Instruct --host 0.0.0.0 --port 8000 \
+            --max-model-len 8192 --gpu-memory-utilization 0.5 --enforce-eager \
+            --otlp-traces-endpoint http://otel-collector.act6-fanout.svc.cluster.local:4317
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        ports:
+        - containerPort: 8000
+          name: http
+          protocol: TCP
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 2
+          timeoutSeconds: 2
+          successThreshold: 1
+          failureThreshold: 3
+        resources:
+          requests:
+            cpu: "3"
+            memory: 26Gi
+            nvidia.com/gpu: "1"
+          limits:
+            memory: 26Gi
+            nvidia.com/gpu: "1"
+        volumeMounts:
+        - name: dshm
+          mountPath: /dev/shm
+      volumes:
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 4Gi
