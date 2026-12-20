@@ -68,10 +68,6 @@ Each act lives in `demo/act<N>/` with a `runbook.md`. Start with Act 1.
   `09-*.sh`), the reconciler deployment, `migrate-region.sh`, and
   `90-teardown.sh`.
 - **`demo/`** — the acts (`act1`–`act7`), each with its runbook and helpers.
-- **`repro/`** — standalone bug reproductions on a local kind cluster (no GCP).
-  `repro/dra-half-migrated/` reproduces Volcano, Kueue and HAMi-DRA failures
-  on a cluster that serves GPUs from both a device plugin and DRA, each on the
-  unfixed and the fixed release, with a tested workaround.
 - **`docs/`** — the operator runbook and, under `docs/design/`, the design
   specs and implementation plans each act was built from (kept as a "how it was
   built" record).
