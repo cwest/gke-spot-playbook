@@ -28,6 +28,8 @@
 #                    keeps one spare node for a reclaim replacement)
 #   RESOURCE_LABELS  optional GCE resource labels for the pool's VMs, e.g.
 #                    prototype=vllm-fanout, so billing can attribute them
+#   NODE_LOCATIONS   optional comma-separated zones; default is every zone in
+#                    REGION that offers nvidia-l4
 set -euo pipefail
 # shellcheck disable=SC1091
 source "$(dirname "$0")/lib/common.sh"
@@ -42,8 +44,18 @@ RESOURCE_LABELS="${RESOURCE_LABELS:-}"
 POOL=l4-gvisor-spot
 
 # Multi-zone node locations improve spot obtainability (spike observed
-# g2/L4 on-demand region-stockout while spot had capacity).
-NODE_LOCATIONS="us-central1-a,us-central1-b,us-central1-c"
+# g2/L4 on-demand region-stockout while spot had capacity). By default the pool
+# spans every zone in REGION that offers L4s; NODE_LOCATIONS overrides that.
+if [[ -z "${NODE_LOCATIONS:-}" ]]; then
+  NODE_LOCATIONS=$(gcloud compute accelerator-types list --project "${PROJECT}" \
+    --filter="name=nvidia-l4" --format='csv[no-heading](name,zone)' |
+    awk -F, -v r="${REGION}-" '$1 == "nvidia-l4" && index($2, r) == 1 { print $2 }' |
+    sort -u | paste -sd, -)
+fi
+if [[ -z "${NODE_LOCATIONS}" ]]; then
+  spotdemo::log "no zone in ${REGION} offers nvidia-l4; pick another REGION or set NODE_LOCATIONS"
+  exit 1
+fi
 
 spotdemo::log "checking spot L4 quota in ${REGION} covers ${MAX_NODES} GPUs"
 # `regions describe` has no --filter; flatten to one CSV row per quota and pick

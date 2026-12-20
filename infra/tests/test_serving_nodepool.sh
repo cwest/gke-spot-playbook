@@ -71,6 +71,8 @@ case "$*" in
   *"compute regions describe"*)
     printf 'NVIDIA_L4_GPUS,16.0,0.0\nPREEMPTIBLE_NVIDIA_L4_GPUS,%s\nPREEMPTIBLE_NVIDIA_T4_GPUS,8.0,0.0\n' \
       "${SHIM_QUOTA:-16.0,0.0}" ;;
+  *"accelerator-types list"*)
+    printf 'nvidia-l4,us-central1-a\nnvidia-l4,us-central1-b\nnvidia-l4,us-central1-c\nnvidia-l4-vws,us-central1-f\nnvidia-l4,europe-west1-b\nnvidia-l4,europe-west1-c\nnvidia-tesla-t4,europe-west1-d\n' ;;
   *"gcfsConfig"*) printf '%s\n' "${SHIM_CLUSTER_STREAMING:-True}" ;;
   *"currentMasterVersion"*) printf '1.37.2-gke.1325000\n' ;;
 esac
@@ -125,6 +127,21 @@ run SHIM_POOL_EXISTS=1 || true
 refute 'existing pool: not recreated' logged 'node-pools create'
 assert 'existing pool: Image streaming turned on' logged 'node-pools update l4-gvisor-spot.*--enable-image-streaming'
 assert 'existing pool: ceiling raised to MAX_NODES' logged 'node-pools update l4-gvisor-spot.*--enable-autoscaling.*--max-nodes 5'
+
+# --- node locations follow the region ------------------------------------------
+run || true
+create="$(grep 'node-pools create' "${log}" || true)"
+assert 'us-central1: keeps the three default zones' has "${create}" '--node-locations us-central1-a,us-central1-b,us-central1-c'
+run REGION=europe-west1 || true
+create="$(grep 'node-pools create' "${log}" || true)"
+assert 'other region: looks up the zones that offer L4' logged 'compute accelerator-types list.*nvidia-l4'
+assert 'other region: uses only zones in that region with L4' has "${create}" '--node-locations europe-west1-b,europe-west1-c'
+refute 'other region: no us-central1 zone leaks in' has "${create}" 'us-central1'
+run REGION=europe-west1 NODE_LOCATIONS=europe-west1-b || true
+create="$(grep 'node-pools create' "${log}" || true)"
+assert 'NODE_LOCATIONS overrides the zones' has "${create}" '--node-locations europe-west1-b '
+refute 'region with no L4 zone: script fails' run REGION=nowhere-1
+refute 'region with no L4 zone: no pool created' logged 'node-pools create'
 
 # --- cluster-level streaming off: warn loudly, do not touch the cluster -------
 run SHIM_CLUSTER_STREAMING=False || true
