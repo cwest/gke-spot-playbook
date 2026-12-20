@@ -253,11 +253,18 @@ STATE_CLASSES = (
 
 
 def collisions(rows):
-    """Per run and state class: did two clones carry the same value?"""
+    """Per run and state class: did two clones carry the same value?
+
+    A run is one (run_id, t0) attempt: a run_id retried after a stockout is a
+    separate rollout, so later attempts are reported as run_id@t0.
+    """
     out = []
-    runs = {}
+    runs, first_t0 = {}, {}
     for r in rows:
-        runs.setdefault(r["run_id"], []).append(r)
+        t0 = r.get("t0") or ""
+        first_t0.setdefault(r["run_id"], t0)
+        key = r["run_id"] if t0 == first_t0[r["run_id"]] else f"{r['run_id']}@{t0}"
+        runs.setdefault(key, []).append(r)
     for run_id, rs in sorted(runs.items()):
         for cls, field in STATE_CLASSES:
             vals = [r.get(field) for r in rs if r.get(field) not in (None, "")]
@@ -302,11 +309,25 @@ def snapshot_ready_at(snapshot):
     return None
 
 
-def node_cost(lifetimes, hourly_usd):
+def parse_region_rates(spec):
+    """'europe-west1=0.534376,us-east4=0.6' -> {region: USD/h}."""
+    out = {}
+    for part in (spec or "").split(","):
+        if part.strip():
+            region, rate = part.split("=", 1)
+            out[region.strip()] = float(rate)
+    return out
+
+
+def node_cost(lifetimes, hourly_usd, by_region=None):
+    """Each node's lifetime priced at its region's rate (by_region), else hourly_usd."""
+    by_region = by_region or {}
     out = []
     for lt in lifetimes:
         start = lt.get("gce_created") or lt["created"]
         secs = round(parse_ts(lt["deleted"]) - parse_ts(start), 3)
-        out.append(dict(node=lt["node"], run_id=lt.get("run_id"), created=start, deleted=lt["deleted"],
-                        seconds=secs, usd=round(secs / 3600 * hourly_usd, 6)))
+        zone = lt.get("zone") or ""
+        rate = by_region.get(zone.rsplit("-", 1)[0], hourly_usd) if zone else hourly_usd
+        out.append(dict(node=lt["node"], run_id=lt.get("run_id"), zone=zone, created=start, deleted=lt["deleted"],
+                        seconds=secs, usd_per_hour=rate, usd=round(secs / 3600 * rate, 6)))
     return out

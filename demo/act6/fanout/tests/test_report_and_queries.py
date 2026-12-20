@@ -96,9 +96,9 @@ def test_q_ready_prints_placed_pod_count(tmp_path, monkeypatch, capsys):
                                   pod("r1", "x", node="", cpu="", ready="", restored="False")], POD_FIELDS)
     monkeypatch.setattr(queries, "DATA", str(tmp_path))
     queries.q_ready()
-    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("| E2 | 3 |"))
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("| all | E2 | 3 |"))
     cells = [c.strip() for c in line.strip("|").split("|")]
-    assert cells[2] == "2" and cells[3] == "5"  # runs, pods placed
+    assert cells[3] == "2" and cells[4] == "5"  # runs, pods placed
 
 
 # Finding 5: an unplaced Pod contributes no CPU platform and no restore denominator.
@@ -148,3 +148,55 @@ def test_collision_summary_process_start_is_one_origin_across_runs():
                 etime_s=4606)]
     body = {r[0]: r for r in queries.collision_summary(cs, pods)}
     assert body["process_start_time"][1:] == [2, 2, 4, 1]
+
+
+def test_report_reprices_per_region(tmp_path, capsys):
+    write(tmp_path / "pods.csv", [pod("r1", "a")], POD_FIELDS)
+    write(tmp_path / "nodes.csv", [
+        {"node": "n1", "run_id": "r1", "zone": "us-central1-a", "created": "2026-12-20T06:00:00.000Z",
+         "deleted": "2026-12-20T07:00:00.000Z"},
+        {"node": "n2", "run_id": "r2", "zone": "europe-west1-b", "created": "2026-12-20T06:00:00.000Z",
+         "deleted": "2026-12-20T07:00:00.000Z"}])
+    fanout.main(["--out-dir", str(tmp_path), "--node-hourly", "0.5", "--node-hourly-region", "europe-west1=0.75",
+                 "report"])
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["gpu_node_usd"] == 1.25
+
+
+def test_run_ids_carry_the_tag():
+    class A:
+        experiment, n, rep, tag = "E2", 4, 2, "-euw1"
+    assert fanout.run_id_for(A) == "E2-n4-r2-euw1"
+    assert fanout.reclaim_run_id(A) == "E4-r2-euw1"
+    A.tag = ""
+    assert fanout.run_id_for(A) == "E2-n4-r2"
+    assert fanout.snapshot_run_id(A) == "E0-snapshot"
+    A.tag = "-euw1"
+    assert fanout.snapshot_run_id(A) == "E0-snapshot-euw1"
+
+
+def test_q_ready_splits_rows_by_region(tmp_path, monkeypatch, capsys):
+    write(tmp_path / "pods.csv", [pod("r1", "a", zone="us-central1-a"), pod("r2-euw1", "b", zone="europe-west1-b")],
+          POD_FIELDS)
+    monkeypatch.setattr(queries, "DATA", str(tmp_path))
+    queries.q_ready()
+    out = capsys.readouterr().out
+    assert "| all | E2 | 3 | 2 | 2 |" in out
+    assert "| us-central1 | E2 | 3 | 1 | 1 |" in out
+    assert "| europe-west1 | E2 | 3 | 1 | 1 |" in out
+
+
+def test_q_reclaim_reports_per_region_and_overall(tmp_path, monkeypatch, capsys):
+    fields = ["run_id", "victim_zone", "zone", "fresh_node", "node_ready_s", "pull_s", "restored_s", "ready_s",
+              "first_200_s", "restored"]
+    write(tmp_path / "reclaim.csv", [
+        dict(run_id="E4-r3", victim_zone="us-central1-c", zone="us-central1-c", first_200_s=250, restored="True"),
+        dict(run_id="E4-r1-euw1", victim_zone="europe-west1-b", zone="europe-west1-b", first_200_s=300,
+             restored="True"),
+        dict(run_id="E4-r2-euw1", victim_zone="europe-west1-b", zone="europe-west1-b", first_200_s=260,
+             restored="True")], fields)
+    monkeypatch.setattr(queries, "DATA", str(tmp_path))
+    queries.q_reclaim()
+    out = capsys.readouterr().out
+    assert "| all | 3 | 260.0 | 300.0 | 36% |" in out
+    assert "| europe-west1 | 2 | 280.0 | 300.0 | 31% |" in out
+    assert "| us-central1 | 1 | 250.0 | 250.0 | 39% |" in out

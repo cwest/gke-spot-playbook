@@ -166,16 +166,74 @@ def gce_cpu_platform(ctx, node, zone):
 
 # --------------------------------------------------------------------------- probes
 
+class Prober:
+    """firstok.py running detached inside the prober Pod.
+
+    A long-lived `kubectl exec` stream gets cut when a node is reclaimed (the
+    websocket closes with 1006), which lost the probe output of two reclaim
+    runs. The prober therefore writes its output and exit code to files in its
+    own Pod, and the harness polls them with short execs that are safe to retry.
+    """
+
+    def __init__(self, run_id, n, exclude=(), kubectl_fn=None, interval=5):
+        self.run_id, self.n, self.exclude = run_id, n, list(exclude)
+        self.base = f"/tmp/firstok-{run_id}"
+        self.kubectl = kubectl_fn or kubectl
+        self.interval = interval
+
+    def _sh(self, script, check=True):
+        return self.kubectl("-n", NS, "exec", "prober", "--", "sh", "-c", script, check=check, timeout=60)
+
+    def start(self):
+        b = self.base
+        self._sh(f"rm -f {b}.out {b}.err {b}.rc {b}.pid")
+        args = (f"python3 /probe/firstok.py --n {self.n} --run-id {self.run_id} --namespace {NS} "
+                f"--selector {SEL} --timeout 1500")
+        if self.exclude:
+            args += f" --exclude {','.join(self.exclude)}"
+        # The pid file holds python's own pid, so kill() stops the prober and
+        # `wait` still records its exit code.
+        self._sh(f"nohup sh -c '{args} > {b}.out 2> {b}.err & echo $! > {b}.pid; wait $!; echo $? > {b}.rc' "
+                 f"> /dev/null 2>&1 &")
+        return self
+
+    def poll(self):
+        """Exit code once the prober finished, else None (also None on a dropped stream)."""
+        try:
+            out = self._sh(f"cat {self.base}.rc 2>/dev/null || true", check=False)
+        except (RuntimeError, subprocess.TimeoutExpired):
+            return None
+        out = (out or "").strip()
+        return int(out) if out.lstrip("-").isdigit() else None
+
+    def read(self, suffix):
+        return self._sh(f"cat {self.base}.{suffix}", check=False) or ""
+
+    def kill(self):
+        try:
+            self._sh(f"kill $(cat {self.base}.pid) 2>/dev/null || true", check=False)
+        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            log(f"prober kill failed (it exits on its own timeout): {e}")
+
+
 def prober_start(run_id, n, exclude=()):
-    args = ["kubectl", "-n", NS, "exec", "prober", "--", "python3", "/probe/firstok.py", "--n", str(n),
-            "--run-id", run_id, "--namespace", NS, "--selector", SEL, "--timeout", "1500"]
-    if exclude:
-        args += ["--exclude", ",".join(exclude)]
-    return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    return Prober(run_id, n, exclude=exclude).start()
 
 
-def prober_collect(proc):
-    out, err = proc.communicate(timeout=1700)
+def prober_collect(proc, timeout=1700):
+    deadline = time.time() + timeout
+    while proc.poll() is None:
+        if time.time() >= deadline:
+            raise TimeoutError(f"prober {proc.run_id} did not finish in {timeout}s")
+        time.sleep(proc.interval)
+    for attempt in range(5):
+        try:
+            out, err = proc.read("out"), proc.read("err")
+            break
+        except (RuntimeError, subprocess.TimeoutExpired):
+            if attempt == 4:
+                raise
+            time.sleep(proc.interval)
     recs = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
     return {r["pod"]: r for r in recs if "pod" in r}, out + err
 
@@ -263,6 +321,22 @@ def collect_run(ctx, meta, probes, prober_log, exclude=()):
 
 # --------------------------------------------------------------------------- subcommands
 
+def _tag(a):
+    return getattr(a, "tag", "") or ""
+
+
+def snapshot_run_id(a):
+    return f"E0-snapshot{_tag(a)}"
+
+
+def run_id_for(a):
+    return f"{a.experiment}-n{a.n}-r{a.rep}{_tag(a)}"
+
+
+def reclaim_run_id(a):
+    return f"E4-r{a.rep}{_tag(a)}"
+
+
 def render(path, **subs):
     with open(path) as f:
         text = f.read()
@@ -292,7 +366,7 @@ def cmd_setup(ctx):
 
 
 def cmd_snapshot(ctx):
-    run_id = "E0-snapshot"
+    run_id = snapshot_run_id(ctx.a)
     seen = {}
     t0 = time.time()
     meta = dict(experiment="E0", run_id=run_id, n=1, rep=1, t0=fl.iso(t0))
@@ -351,7 +425,7 @@ def cmd_snapshot(ctx):
 
 def cmd_record_snapshot(ctx):
     """Rebuild the E0 snapshot.csv row from saved raw evidence and the live CRs."""
-    run_id = "E0-snapshot"
+    run_id = snapshot_run_id(ctx.a)
     d = os.path.join(ctx.a.raw_dir, run_id)
     with open(os.path.join(d, "cold.pod.json")) as f:
         pod = json.load(f)
@@ -463,7 +537,7 @@ def stockout_watch_replacement(ctx, run_id, t0, exclude, proc, limit):
 def cmd_run(ctx):
     a = ctx.a
     exp = a.experiment
-    run_id = f"{exp}-n{a.n}-r{a.rep}"
+    run_id = run_id_for(a)
     seen = {}
     ensure_zero(ctx)
     if a.warm and not warm_nodes(ctx, a.n, run_id, seen, a.capacity_timeout):
@@ -488,7 +562,7 @@ def cmd_run(ctx):
 
 def cmd_reclaim(ctx):
     a = ctx.a
-    run_id = f"E4-r{a.rep}"
+    run_id = reclaim_run_id(a)
     seen = {}
     ensure_zero(ctx)
     proc = prober_start(run_id + "-up", 2)
@@ -558,7 +632,8 @@ def cmd_report(a):
     write_csv(os.path.join(a.out_dir, "collisions.csv"), fl.collisions(pods))
     cost_path = os.path.join(a.out_dir, "node_cost.csv")
     if a.node_hourly > 0:
-        cost = fl.node_cost(read_csv(os.path.join(a.out_dir, "nodes.csv")), a.node_hourly)
+        cost = fl.node_cost(read_csv(os.path.join(a.out_dir, "nodes.csv")), a.node_hourly,
+                            fl.parse_region_rates(a.node_hourly_region))
         write_csv(cost_path, cost)
     else:
         # No rate given: keep the priced node_cost.csv rather than rewrite it at $0.
@@ -579,6 +654,9 @@ def main(argv=None):
     p.add_argument("--out-dir", default=os.path.join(HERE, "data"))
     p.add_argument("--node-hourly", type=float, default=0.0,
                    help="spot g2-standard-8 USD/h; report reprices node_cost.csv only when > 0")
+    p.add_argument("--node-hourly-region", default="",
+                   help="per-region overrides of --node-hourly, e.g. europe-west1=0.534376")
+    p.add_argument("--tag", default="", help="suffix for run IDs, e.g. -euw1 for runs in a second region")
     p.add_argument("--capacity-timeout", type=int, default=600,
                    help="seconds to wait for Spot capacity before logging a stockout and aborting the run")
     sub = p.add_subparsers(dest="cmd", required=True)

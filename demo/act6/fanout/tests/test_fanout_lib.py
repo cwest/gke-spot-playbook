@@ -277,3 +277,30 @@ def test_node_cost_uses_lifetime_and_rate():
     rows = fl.node_cost(lifetimes, hourly_usd=0.5)
     assert [r["seconds"] for r in rows] == [3600, 1800]
     assert [r["usd"] for r in rows] == [0.5, 0.25]
+
+
+def test_node_cost_prices_each_node_at_its_region_rate():
+    lifetimes = [{"node": "n1", "run_id": "r", "zone": "us-central1-a", "created": ts(0), "deleted": ts(3600)},
+                 {"node": "n2", "run_id": "r", "zone": "europe-west1-b", "created": ts(0), "deleted": ts(3600)}]
+    rows = fl.node_cost(lifetimes, hourly_usd=0.5, by_region={"europe-west1": 0.75})
+    assert [r["usd"] for r in rows] == [0.5, 0.75]
+    assert [r["usd_per_hour"] for r in rows] == [0.5, 0.75]
+
+
+def test_parse_region_rates():
+    assert fl.parse_region_rates("") == {}
+    assert fl.parse_region_rates("europe-west1=0.534376,us-east4=0.6") == {"europe-west1": 0.534376, "us-east4": 0.6}
+
+
+def test_collisions_keep_retried_attempts_of_one_run_id_apart():
+    # Two attempts reused run_id E4-r1-up (the first one hit a stockout). Each
+    # attempt is its own Deployment rollout; IPs may repeat across them.
+    base = {"run_id": "E4-r1-up", "experiment": "E4-up", "n": 2}
+    rows = [dict(base, t0="2026-12-20T10:58:08.001Z", pod="a", pod_ip="10.48.1.4"),
+            dict(base, t0="2026-12-20T10:58:08.001Z", pod="b", pod_ip="10.48.2.4"),
+            dict(base, t0="2026-12-20T11:31:48.157Z", pod="c", pod_ip="10.48.1.4"),
+            dict(base, t0="2026-12-20T11:31:48.157Z", pod="d", pod_ip="10.48.2.4")]
+    ips = [c for c in fl.collisions(rows) if c["state_class"] == "pod_ip"]
+    assert len(ips) == 2
+    assert all(c["collided"] is False and c["total"] == 2 for c in ips)
+    assert [c["run_id"] for c in ips] == ["E4-r1-up", "E4-r1-up@2026-12-20T11:31:48.157Z"]

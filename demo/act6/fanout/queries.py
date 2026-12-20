@@ -74,20 +74,37 @@ def placed(rs):
     return [r for r in rs if r.get("node")]
 
 
+def region_of(zone):
+    return zone.rsplit("-", 1)[0] if zone else ""
+
+
+def by_region(rs):
+    """[('all', rs), (region, subset)...]; regions sorted, only listed when there is more than one."""
+    regions = sorted({region_of(r.get("zone")) for r in rs if r.get("zone")})
+    out = [("all", rs)]
+    if len(regions) > 1:
+        out += [(g, [r for r in rs if region_of(r.get("zone")) == g]) for g in regions]
+    return out
+
+
 def q_ready():
-    """Ready and first-200 time after the scale command, per experiment and N."""
+    """Ready and first-200 time after the scale command, per experiment and N (all regions, then per region)."""
     groups = {}
     for r in fanout_rows():
         groups.setdefault((r["experiment"], int(r["n"])), []).append(r)
     body = []
-    for (exp, n), rs in sorted(groups.items()):
-        body.append([exp, n, len({r["run_id"] for r in rs}), len(placed(rs)),
-                     p50(num(r["node_ready_s"]) for r in rs), p50(num(r["pull_s"]) for r in rs),
-                     p50(num(r["restored_s"]) for r in rs),
-                     p50(num(r["ready_s"]) for r in rs), mx(num(r["ready_s"]) for r in rs),
-                     p50(num(r["first_200_s"]) for r in rs), mx(num(r["first_200_s"]) for r in rs)])
+    for region in [g for g, _ in by_region(fanout_rows())]:
+        for (exp, n), allrs in sorted(groups.items()):
+            rs = [r for r in allrs if region == "all" or region_of(r.get("zone")) == region]
+            if not placed(rs):
+                continue
+            body.append([region, exp, n, len({r["run_id"] for r in rs}), len(placed(rs)),
+                         p50(num(r["node_ready_s"]) for r in rs), p50(num(r["pull_s"]) for r in rs),
+                         p50(num(r["restored_s"]) for r in rs),
+                         p50(num(r["ready_s"]) for r in rs), mx(num(r["ready_s"]) for r in rs),
+                         p50(num(r["first_200_s"]) for r in rs), mx(num(r["first_200_s"]) for r in rs)])
     print("## Ready and first 200 per N (seconds after the 0->N scale command)\n")
-    table(["exp", "N", "runs", "pods placed", "node Ready p50", "pull p50", "sandbox restored p50",
+    table(["region", "exp", "N", "runs", "pods placed", "node Ready p50", "pull p50", "sandbox restored p50",
            "Pod Ready p50", "Pod Ready max", "first 200 p50", "first 200 max"], body)
 
     # Restore phase alone: sandbox restored -> first 200, independent of node bring-up.
@@ -129,6 +146,12 @@ def q_reclaim():
         med = p50(f)
         print(f"Recovery p50 {med} s, max {mx(f)} s, against {PART8_RECLAIM_S} s without streaming "
               f"({round(100 * (1 - med / PART8_RECLAIM_S))}% less at p50).\n")
+        body = []
+        for region, sub in by_region(rs):
+            v = [num(r["first_200_s"]) for r in sub if num(r["first_200_s"]) is not None]
+            m = p50(v)
+            body.append([region, len(v), m, mx(v), f"{round(100 * (1 - m / PART8_RECLAIM_S))}%"])
+        table(["region", "runs", "recovery p50", "recovery max", f"less than {PART8_RECLAIM_S} s at p50"], body)
 
 
 ORIGIN_TOLERANCE_S = 10  # same as fanout_lib.collisions: origins this close are one process
@@ -164,7 +187,7 @@ def collision_summary(cs, pods):
     body = []
     for cls, items in sorted(classes.items()):
         if cls == "process_start_time":
-            runs = {c["run_id"] for c in items}
+            runs = {c["run_id"].split("@")[0] for c in items}
             unique = clusters(origin_starts([p for p in pods if p["run_id"] in runs]), ORIGIN_TOLERANCE_S)
         else:
             unique = len({v for c in items for v in c["values"].split(";") if v})
