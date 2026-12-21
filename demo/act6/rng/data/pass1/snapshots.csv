@@ -1,0 +1,2 @@
+arm,snapshot,cold_pod,trigger_to_available_s,snapshot_bytes,node_version,gpu_driver,image
+baseline,6cb0763e-0178-4d74-8a8e-34dfdd06d173,vllm-5556d54ccf-r99r7,50.2,16233322760,v1.37.3-gke.1094000,580.173.02,docker.io/vllm/vllm-openai:v0.27.1@sha256:c2f3b1b964e47809b722b5e75b61b1e7b39a50f70388cf2bf2418f16a9f31da2

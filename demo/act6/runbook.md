@@ -461,6 +461,11 @@ same decision on every clone. Reseed `random` on restore (the
 `/proc/gvisor/checkpoint` watcher is a natural hook) or use a
 `SystemRandom`-backed ID generator.
 
+The same frozen state reaches token sampling. Clones, and even cold replicas
+with default flags, return identical completions to an unseeded
+`temperature=1.0` request. See
+[sampling-rng-after-restore.md](sampling-rng-after-restore.md).
+
 ### Spot capacity (`fanout/data/stockouts.csv`)
 
 Spot L4 capacity in `us-central1` came and went all night, then stayed out.
