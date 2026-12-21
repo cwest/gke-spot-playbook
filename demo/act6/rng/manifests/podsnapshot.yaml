@@ -1,0 +1,41 @@
+# Sampling RNG after restore: snapshot storage, policy and manual trigger.
+#
+# Same CRDs as the Act 6 fan-out, scoped to act6-rng. The trigger is applied
+# once per arm against the single cold Pod, after it is Ready and before any
+# request, so the snapshot holds no prompt and no sampling step.
+# SNAP_BUCKET_PLACEHOLDER, TARGET_POD_PLACEHOLDER and TRIGGER_PLACEHOLDER are
+# substituted by rng.py.
+---
+apiVersion: podsnapshot.gke.io/v1
+kind: PodSnapshotStorageConfig
+metadata:
+  name: vllm-rng-storage
+  namespace: act6-rng
+spec:
+  snapshotStorageConfig:
+    gcs:
+      bucket: SNAP_BUCKET_PLACEHOLDER
+      tokenSource: federatedP4SA
+---
+apiVersion: podsnapshot.gke.io/v1
+kind: PodSnapshotPolicy
+metadata:
+  name: vllm-rng-policy
+  namespace: act6-rng
+spec:
+  storageConfigName: vllm-rng-storage
+  snapshotScope: whole-pod
+  selector:
+    matchLabels:
+      app: vllm-rng
+  triggerConfig:
+    type: manual
+    postCheckpoint: stop
+---
+apiVersion: podsnapshot.gke.io/v1
+kind: PodSnapshotManualTrigger
+metadata:
+  name: TRIGGER_PLACEHOLDER
+  namespace: act6-rng
+spec:
+  targetPod: TARGET_POD_PLACEHOLDER
