@@ -1,0 +1,22 @@
+# The same request with a securityContext that passes PodSecurity "restricted".
+apiVersion: v1
+kind: Pod
+metadata:
+  generateName: compliant-
+  namespace: r3
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65535
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: workload
+    image: registry.k8s.io/pause:3.10
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+    resources:
+      limits:
+        nvidia.com/gpu: "1"

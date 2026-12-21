@@ -1,0 +1,9 @@
+# One control plane, one device-plugin worker, one DRA worker.
+# Kubernetes 1.37: DynamicResourceAllocation and DRAExtendedResource (KEP-5004)
+# are GA and on by default, so no feature gates are set here.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+- role: control-plane
+- role: worker
+- role: worker

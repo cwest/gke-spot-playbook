@@ -1,0 +1,51 @@
+# The Kubernetes e2e sample device plugin, as shipped in
+# kubernetes/kubernetes test/e2e/testing-manifests/sample-device-plugin, pinned
+# to a node label. It registers two fake devices as example.com/resource, so the
+# node publishes example.com/resource: 2 in status.allocatable the way a real
+# device plugin publishes nvidia.com/gpu.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: sample-device-plugin
+  namespace: kube-system
+  labels:
+    k8s-app: sample-device-plugin
+spec:
+  selector:
+    matchLabels:
+      k8s-app: sample-device-plugin
+  template:
+    metadata:
+      labels:
+        k8s-app: sample-device-plugin
+    spec:
+      nodeSelector:
+        repro.dev/device-plugin: "true"
+      priorityClassName: system-node-critical
+      tolerations:
+      - operator: Exists
+      volumes:
+      - name: device-plugin
+        hostPath:
+          path: /var/lib/kubelet/device-plugins
+      - name: plugins-registry-probe-mode
+        hostPath:
+          path: /var/lib/kubelet/plugins_registry
+      - name: dev
+        hostPath:
+          path: /dev
+      containers:
+      - image: SAMPLE_DEVICE_PLUGIN_IMAGE
+        name: sample-device-plugin
+        env:
+        - name: PLUGIN_SOCK_DIR
+          value: /var/lib/kubelet/device-plugins
+        securityContext:
+          privileged: true
+        volumeMounts:
+        - name: device-plugin
+          mountPath: /var/lib/kubelet/device-plugins
+        - name: plugins-registry-probe-mode
+          mountPath: /var/lib/kubelet/plugins_registry
+        - name: dev
+          mountPath: /dev

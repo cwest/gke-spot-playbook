@@ -44,6 +44,8 @@ test-python:
 
 test-shell:
 	shellcheck infra/*.sh infra/lib/*.sh infra/tests/*.sh demo/*.sh demo/act1/*.sh demo/act2/*.sh demo/act5/*.sh demo/cost/*.sh
+	shellcheck -x repro/dra-half-migrated/lib/*.sh repro/dra-half-migrated/*/*.sh
+	./repro/dra-half-migrated/tests/test_repro_contract.sh
 	./infra/tests/test_region_portability.sh
 	./infra/tests/test_migrate_region.sh
 	./infra/tests/test_reconciler_manifests.sh
@@ -81,3 +83,7 @@ test-manifests:
 	        -e 's|NAMESPACE_PLACEHOLDER|act6-rng|g' "$$f" \
 	    | kubeconform -strict -ignore-missing-schemas -summary - || exit 1; \
 	  done; fi
+	# -skip PodGroup: kubeconform resolves the kind name to the upstream
+	# scheduling.k8s.io PodGroup schema, not Volcano's CRD of the same name.
+	kubeconform -strict -ignore-missing-schemas -skip PodGroup -summary \
+	  repro/dra-half-migrated/lib/*.yaml repro/dra-half-migrated/*/*.yaml
