@@ -1,0 +1,4 @@
+phase,arm,replica,pod,node,zone,created,ready_s,restore_event,cold_markers,etime_s,container_age_s,restored,cuda_state_at_restore,reseeded
+restore,baseline,clone-a,vllm-5556d54ccf-kbqvf,gke-vllm-rng-l4-gvisor-spot-ba529e12-klx6,northamerica-northeast1-b,2026-12-20T22:47:44Z,13.4,True,0,246,42.7,True,cuda0 initial_seed=0 offset=0 | cuda0 initial_seed=4203526956804967 offset=0 | torch not loaded,
+restore,baseline,clone-b,vllm-5556d54ccf-gtrjd,gke-vllm-rng-l4-gvisor-spot-ba529e12-klx6,northamerica-northeast1-b,2026-12-20T22:48:32Z,10.0,True,0,295,43.8,True,cuda0 initial_seed=0 offset=0 | cuda0 initial_seed=4203526956804967 offset=0 | torch not loaded,
+restore,baseline,clone-c,vllm-5556d54ccf-tzzkj,gke-vllm-rng-l4-gvisor-spot-ba529e12-klx6,northamerica-northeast1-b,2026-12-20T22:49:21Z,7.0,True,0,343,42.6,True,cuda0 initial_seed=0 offset=0 | cuda0 initial_seed=4203526956804967 offset=0 | torch not loaded,

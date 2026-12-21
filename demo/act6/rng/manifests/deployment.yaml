@@ -1,0 +1,89 @@
+# Sampling RNG after restore: the vLLM Deployment.
+#
+# Same serving shape as Act 6 (Qwen2.5-3B on one Spot L4 under gVisor, vLLM
+# v0.27.1), with no tracing and no Service: requests go to 127.0.0.1 inside the
+# Pod through kubectl exec. rng.py applies this once per namespace
+# (NAMESPACE_PLACEHOLDER) and sets RNG_RESEED_ON_RESTORE per arm:
+#   watch  the hook only logs what /proc/gvisor/checkpoint returns (baseline)
+#   1      the hook reseeds RNG_RESEED_TARGETS on restore (fix-cuda: torch.cuda;
+#          fix-all: random, NumPy, torch and CUDA)
+# env is not part of the Pod snapshot spec hash, so changing it does not stop
+# a restore; rng.py deletes the previous arm's PodSnapshot before taking the
+# next one.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  namespace: NAMESPACE_PLACEHOLDER
+  labels:
+    prototype: vllm-rng
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: vllm-rng
+  template:
+    metadata:
+      labels:
+        app: vllm-rng
+    spec:
+      serviceAccountName: vllm-rng
+      enableServiceLinks: false
+      runtimeClassName: gvisor
+      nodeSelector:
+        cloud.google.com/gke-nodepool: l4-gvisor-spot
+      tolerations:
+      - key: cloud.google.com/gke-spot
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
+      - key: nvidia.com/gpu
+        operator: Exists
+        effect: NoSchedule
+      containers:
+      - name: vllm
+        image: IMAGE_PLACEHOLDER
+        command: ["vllm"]
+        args: ["serve", "Qwen/Qwen2.5-3B-Instruct", "--host", "0.0.0.0", "--port", "8000",
+               "--max-model-len", "8192", "--gpu-memory-utilization", "0.5", "--enforce-eager"]
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: PYTHONPATH
+          value: /opt/rng-hook
+        - name: RNG_RESEED_ON_RESTORE
+          value: watch
+        ports:
+        - containerPort: 8000
+          name: http
+          protocol: TCP
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 2
+          timeoutSeconds: 2
+          failureThreshold: 3
+        resources:
+          requests:
+            cpu: "3"
+            memory: 26Gi
+            nvidia.com/gpu: "1"
+          limits:
+            memory: 26Gi
+            nvidia.com/gpu: "1"
+        volumeMounts:
+        - name: dshm
+          mountPath: /dev/shm
+        - name: rng-hook
+          mountPath: /opt/rng-hook
+          readOnly: true
+      volumes:
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 4Gi
+      - name: rng-hook
+        configMap:
+          name: rng-hook

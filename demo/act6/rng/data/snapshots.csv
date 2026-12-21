@@ -1,0 +1,4 @@
+arm,snapshot,cold_pod,trigger_to_available_s,snapshot_bytes,node_version,gpu_driver,image
+baseline,0fae104f-c37e-43da-92c7-623f9a1298ef,vllm-cf6d9c65b-xzpvx,50.8,16311846049,v1.37.3-gke.1094000,580.173.02,docker.io/vllm/vllm-openai:v0.27.1@sha256:c2f3b1b964e47809b722b5e75b61b1e7b39a50f70388cf2bf2418f16a9f31da2
+fix-cuda,58080077-faf6-4a99-92f2-ee340987163f,vllm-946f54cb6-zwxhv,19.9,16281658184,v1.37.3-gke.1094000,580.173.02,docker.io/vllm/vllm-openai:v0.27.1@sha256:c2f3b1b964e47809b722b5e75b61b1e7b39a50f70388cf2bf2418f16a9f31da2
+fix-all,0caad7a7-d1fb-42cd-b55d-994ed3fccb7a,vllm-54cd5cbdbd-rq7xn,18.1,16250600035,v1.37.3-gke.1094000,580.173.02,docker.io/vllm/vllm-openai:v0.27.1@sha256:c2f3b1b964e47809b722b5e75b61b1e7b39a50f70388cf2bf2418f16a9f31da2

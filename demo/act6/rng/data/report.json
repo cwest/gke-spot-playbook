@@ -1,0 +1,257 @@
+{
+ "cold-default-seed/unseeded": {
+  "verdict": "MATCH",
+  "replicas": 2,
+  "distinct_per_rep": {
+   "1": 1,
+   "2": 1,
+   "3": 1,
+   "4": 1,
+   "5": 1
+  },
+  "distinct_within_replica": {
+   "cold-default-seed-a": 5,
+   "cold-default-seed-b": 5
+  }
+ },
+ "cold-default-seed/seeded": {
+  "verdict": "MATCH",
+  "replicas": 2,
+  "distinct_per_rep": {
+   "1": 1,
+   "2": 1,
+   "3": 1,
+   "4": 1,
+   "5": 1
+  },
+  "distinct_within_replica": {
+   "cold-default-seed-a": 1,
+   "cold-default-seed-b": 1
+  }
+ },
+ "cold-default-seed/unseeded-nofilter": {
+  "verdict": "MATCH",
+  "replicas": 2,
+  "distinct_per_rep": {
+   "1": 1,
+   "2": 1,
+   "3": 1,
+   "4": 1,
+   "5": 1
+  },
+  "distinct_within_replica": {
+   "cold-default-seed-a": 5,
+   "cold-default-seed-b": 5
+  }
+ },
+ "cold-seed1/unseeded": {
+  "verdict": "N/A",
+  "replicas": 1
+ },
+ "cold-seed1/seeded": {
+  "verdict": "N/A",
+  "replicas": 1
+ },
+ "cold-seed1/unseeded-nofilter": {
+  "verdict": "N/A",
+  "replicas": 1
+ },
+ "cold-seed2/unseeded": {
+  "verdict": "N/A",
+  "replicas": 1
+ },
+ "cold-seed2/seeded": {
+  "verdict": "N/A",
+  "replicas": 1
+ },
+ "cold-seed2/unseeded-nofilter": {
+  "verdict": "N/A",
+  "replicas": 1
+ },
+ "restore-baseline/unseeded": {
+  "verdict": "MATCH",
+  "replicas": 3,
+  "distinct_per_rep": {
+   "1": 1,
+   "2": 1,
+   "3": 1,
+   "4": 1,
+   "5": 1
+  },
+  "distinct_within_replica": {
+   "clone-a": 5,
+   "clone-b": 5,
+   "clone-c": 5
+  }
+ },
+ "restore-baseline/seeded": {
+  "verdict": "MATCH",
+  "replicas": 3,
+  "distinct_per_rep": {
+   "1": 1,
+   "2": 1,
+   "3": 1,
+   "4": 1,
+   "5": 1
+  },
+  "distinct_within_replica": {
+   "clone-a": 1,
+   "clone-b": 1,
+   "clone-c": 1
+  }
+ },
+ "restore-baseline/unseeded-nofilter": {
+  "verdict": "MATCH",
+  "replicas": 3,
+  "distinct_per_rep": {
+   "1": 1,
+   "2": 1,
+   "3": 1,
+   "4": 1,
+   "5": 1
+  },
+  "distinct_within_replica": {
+   "clone-a": 5,
+   "clone-b": 5,
+   "clone-c": 5
+  }
+ },
+ "restore-fix-all/unseeded": {
+  "verdict": "DIFFER",
+  "replicas": 3,
+  "distinct_per_rep": {
+   "1": 3,
+   "2": 3,
+   "3": 3,
+   "4": 3,
+   "5": 3
+  },
+  "distinct_within_replica": {
+   "clone-a": 5,
+   "clone-b": 5,
+   "clone-c": 5
+  }
+ },
+ "restore-fix-all/seeded": {
+  "verdict": "MATCH",
+  "replicas": 3,
+  "distinct_per_rep": {
+   "1": 1,
+   "2": 1,
+   "3": 1,
+   "4": 1,
+   "5": 1
+  },
+  "distinct_within_replica": {
+   "clone-a": 1,
+   "clone-b": 1,
+   "clone-c": 1
+  }
+ },
+ "restore-fix-all/unseeded-nofilter": {
+  "verdict": "DIFFER",
+  "replicas": 3,
+  "distinct_per_rep": {
+   "1": 3,
+   "2": 3,
+   "3": 3,
+   "4": 3,
+   "5": 3
+  },
+  "distinct_within_replica": {
+   "clone-a": 5,
+   "clone-b": 5,
+   "clone-c": 5
+  }
+ },
+ "restore-fix-cuda/unseeded": {
+  "verdict": "DIFFER",
+  "replicas": 3,
+  "distinct_per_rep": {
+   "1": 3,
+   "2": 3,
+   "3": 3,
+   "4": 3,
+   "5": 3
+  },
+  "distinct_within_replica": {
+   "clone-a": 5,
+   "clone-b": 5,
+   "clone-c": 5
+  }
+ },
+ "restore-fix-cuda/seeded": {
+  "verdict": "MATCH",
+  "replicas": 3,
+  "distinct_per_rep": {
+   "1": 1,
+   "2": 1,
+   "3": 1,
+   "4": 1,
+   "5": 1
+  },
+  "distinct_within_replica": {
+   "clone-a": 1,
+   "clone-b": 1,
+   "clone-c": 1
+  }
+ },
+ "restore-fix-cuda/unseeded-nofilter": {
+  "verdict": "MATCH",
+  "replicas": 3,
+  "distinct_per_rep": {
+   "1": 1,
+   "2": 1,
+   "3": 1,
+   "4": 1,
+   "5": 1
+  },
+  "distinct_within_replica": {
+   "clone-a": 5,
+   "clone-b": 5,
+   "clone-c": 5
+  }
+ },
+ "cold-default-seed_vs_restore-baseline/unseeded/rep1_same": true,
+ "cold-default-seed_vs_restore-baseline/seeded/rep1_same": true,
+ "cold-default-seed_vs_restore-baseline/unseeded-nofilter/rep1_same": true,
+ "cold-seed1_vs_restore-baseline/unseeded/rep1_same": false,
+ "cold-seed1_vs_restore-baseline/seeded/rep1_same": true,
+ "cold-seed1_vs_restore-baseline/unseeded-nofilter/rep1_same": false,
+ "cold-seed2_vs_restore-baseline/unseeded/rep1_same": false,
+ "cold-seed2_vs_restore-baseline/seeded/rep1_same": true,
+ "cold-seed2_vs_restore-baseline/unseeded-nofilter/rep1_same": false,
+ "cold-seed1+cold-seed2/unseeded": {
+  "replicas": 2,
+  "distinct_per_rep": {
+   "1": 2,
+   "2": 2,
+   "3": 2,
+   "4": 2,
+   "5": 2
+  },
+  "verdict": "DIFFER"
+ },
+ "cold-seed1+cold-seed2/seeded": {
+  "replicas": 2,
+  "distinct_per_rep": {
+   "1": 1,
+   "2": 1,
+   "3": 1,
+   "4": 1,
+   "5": 1
+  },
+  "verdict": "MATCH"
+ },
+ "cold-seed1+cold-seed2/unseeded-nofilter": {
+  "replicas": 2,
+  "distinct_per_rep": {
+   "1": 2,
+   "2": 2,
+   "3": 2,
+   "4": 2,
+   "5": 2
+  },
+  "verdict": "DIFFER"
+ }
+}

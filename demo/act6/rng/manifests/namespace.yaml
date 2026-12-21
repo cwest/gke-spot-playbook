@@ -1,0 +1,36 @@
+# Sampling RNG after restore: namespaces, ServiceAccount, and the restore hook.
+#
+# act6-rng       the snapshotted vLLM Deployment and its clones
+# act6-rng-cold  the cold-start control. A separate namespace on purpose: GKE
+#                restores any Pod whose distilled spec matches a PodSnapshot in
+#                the same namespace, and labels are not part of that match, so a
+#                control in act6-rng could silently restore instead of cold
+#                starting. act6-rng-cold has no snapshot policy at all.
+#
+# The rng-hook ConfigMap (hook/sitecustomize.py) is created by rng.py setup.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: act6-rng
+  labels:
+    prototype: vllm-rng
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: act6-rng-cold
+  labels:
+    prototype: vllm-rng
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vllm-rng
+  namespace: act6-rng
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vllm-rng
+  namespace: act6-rng-cold
