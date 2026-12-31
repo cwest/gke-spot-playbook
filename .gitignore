@@ -1,3 +1,4 @@
+# repo:managed
 .vscode/
 .worktrees/
 out/
@@ -5,3 +6,23 @@ advisor/capacity-advisor
 .venv/
 __pycache__/
 corpus.jsonl
+
+
+# Added by 'repo fix'
+# Project-intrinsic ignores only. Editor, OS, AI-tool, and worktree ignores
+# belong in the global gitignore (dot_gitignore-global, wired as
+# core.excludesfile) so scaffolded repos stay tool-agnostic and
+# open-source-clean.
+
+# Common build artifacts
+node_modules/
+dist/
+build/
+target/
+*.pyc
+coverage/
+
+# Secrets
+.env
+.env.*
+!.env.example
